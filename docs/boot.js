@@ -1,7 +1,7 @@
 "use strict";
 /* Starts the app: makes sure everything is on the phone, starts the engine, and lets the pages talk to
    it as if it were the program on the computer. Loaded before all the others. */
-const APP = "10-980066cb", FANMADE = "An unofficial fan project. It is not made, approved or supported by Niantic, Scopely, Nintendo, The Pokémon Company, Creatures or GAME FREAK.";
+const APP = "10-8e71e2b6", FANMADE = "An unofficial fan project. It is not made, approved or supported by Niantic, Scopely, Nintendo, The Pokémon Company, Creatures or GAME FREAK.";
 (() => {
   const real = window.fetch.bind(window), byId = id => document.getElementById(id);
   const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
