@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https://raw.githubusercontent.com https://cdn.jsdelivr.net https://leekduck.com https://geocoding-api.open-meteo.com https://api.open-meteo.com; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PoGo Manager</title>
+<link rel="icon" href="ball.svg">
+<link rel="apple-touch-icon" href="touch.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PoGo Manager">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Sorts a Pokémon GO collection: what to keep, build, evolve and transfer. Free, and it works without internet.">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="app.json">
+<meta name="theme-color" content="#b3141f">
+<link rel="stylesheet" href="style.css">
+<script src="boot.js" defer></script>
+<script src="shots.js" defer></script>
+<script src="more.js" defer></script>
+<script src="extras.js" defer></script>
+<script src="howto.js" defer></script>
+<script src="battle.js" defer></script>
+<script src="value.js" defer></script>
+<script src="can.js" defer></script>
+<script src="shadow.js" defer></script>
+<script src="evolve.js" defer></script>
+<script src="purify.js" defer></script>
+<script src="trainer.js" defer></script>
+<script src="tour.js" defer></script>
+<script src="tips.js" defer></script>
+<script src="phone.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="shell">
+  <aside class="side">
+    <div class="dex" aria-hidden="true"><span class="lens"></span><i class="l1"></i><i class="l2"></i><i class="l3"></i></div>
+    <div class="brand">PoGo Manager</div>
+    <button id="menu" aria-expanded="false" aria-controls="nav">Home</button>
+    <form id="findform" role="search"><input type="search" id="find" placeholder="Find one of mine" aria-label="Find one of my Pokémon" autocomplete="off"><div id="findout"></div></form>
+    <nav id="nav" aria-label="Pages"></nav>
+    <div class="side-foot">
+      <div class="sizes" role="group" aria-label="Text size">
+        <button data-size="normal" aria-label="Normal text">A</button>
+        <button data-size="large" aria-label="Large text">A</button>
+        <button data-size="xlarge" aria-label="Extra large text">A</button>
+      </div>
+      <button id="theme" class="ghost">Light mode</button>
+    </div>
+  </aside>
+  <main id="main" tabindex="-1"><div class="loading"><img src="ball.svg" alt="" width="72" height="72"><p>Working out the best use for every Pokémon…</p></div></main>
+</div>
+<dialog id="drawer" class="drawer" aria-label="Pokémon details"></dialog>
+<dialog id="modal" class="modal"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<datalist id="dl-species"></datalist>
+</body>
+</html>

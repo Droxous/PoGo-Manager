@@ -8,6 +8,12 @@ To install it, download the newest `PoGo-Manager-….zip` from the list of files
 - It does not log in to the game or change anything there.
 - It fetches game data from public pages, and new versions from here.
 
+## On an iPhone
+
+The same program is also a free app for the Home Screen. Open **[droxous.github.io/PoGo-Manager](https://droxous.github.io/PoGo-Manager/)** in Safari and follow the steps there. It works without internet, and the list stays on the phone.
+
+## Updates
+
 Installed copies update by themselves. Each new version is first tried on a copy of the list, and the version before is kept in `%AppData%\PoGo Manager\program`.
 
 This is an unofficial fan project. It is not made, approved or supported by Niantic, Scopely, Nintendo, The Pokémon Company, Creatures or GAME FREAK. Pokémon and Pokémon GO are their trademarks.
