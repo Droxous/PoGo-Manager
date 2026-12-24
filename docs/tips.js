@@ -24,7 +24,8 @@ function tipList() {
   const cd = r.community.find(c => c.species && c.picks.length && new Date(c.end) > now() && days(c.start) <= 21);
   if (cd) {
     const names = [...new Set(cd.picks.map(p => V.get(p.id).name))], candy = cd.picks.reduce((n, p) => n + p.candy, 0), moves = [...new Set(cd.picks.map(p => `${sp(p.form).n} learns ${p.move}`))];
-    add("do", `Get your ${andList(names)} ready for ${when(cd.start)}`, `${cd.name}: evolve between ${hour(cd.start)} and ${hour(cd.end)}, and ${andList(moves)}. Have ${n0(candy)} candy ready. Do not evolve before that.`, "cd", "See the plan", cd.picks.map(p => p.id));
+    if (cd.on) add("do", `Evolve your ${andList(names)} now, before ${hour(cd.end)}`, `${cd.name} is on: ${andList(moves)}. That takes ${n0(candy)} candy. After ${hour(cd.end)} they would not learn it any more.`, "cd", "See the plan", cd.picks.map(p => p.id));
+    else add("do", `Get your ${andList(names)} ready for ${when(cd.start)}`, `${cd.name}: evolve between ${hour(cd.start)} and ${hour(cd.end)}, and ${andList(moves)}. Have ${n0(candy)} candy ready. Do not evolve before that.`, "cd", "See the plan", cd.picks.map(p => p.id));
   }
   if (free.length) add("do", `Do the ${plural(free.length, "upgrade")} that ${free.length === 1 ? "costs" : "cost"} no stardust`, `The best one: ${valueName(free[0])}. ${free[0].gain}.`, "build/best", "Open the list", free.map(p => p.id));
   if (steps.length > free.length) {
@@ -45,11 +46,12 @@ function tipList() {
   else if (rare && scarce.length) add("do", `Keep your ${n0(rare)} Rare Candy for ${scarce.length === 1 ? "this one" : "these"}`, `The best use: ${valueName(scarce[0])}, ${n0(scarce[0].candy)} candy. You cannot go out and catch more of ${scarce.length === 1 ? "it" : "them"}, so their candy is the hardest to get. For the others, catch more or walk them as a buddy.`, "build/best", "See the steps", scarce.map(p => p.id));
   for (const [name, l] of [["Elite Charged TM", r.chargedTM], ["Elite Fast TM", r.fastTM]]) {
     const x = l.find(x => x.mine), n = item(name.toLowerCase());
-    if (n && x) add("do", `Your ${name} belongs on ${nm(V.get(x.id))}`, `${mv(x.move)} lifts it from ${Math.round(x.from)}% to ${Math.round(x.to)}% in ${x.use}. That is the most any of yours gain from it, and these are hard to replace.`, "build/best", "Compare the choices", [x.id]);
+    if (n && x) add("do", `Your ${name} belongs on ${nm(V.get(x.id))}`, `${mv(x.move)} lifts it from ${Math.round(x.from)}% to ${Math.round(x.to)}% in ${x.use}${tmNow(x)}. That is the best use among yours, and these are hard to replace.`, "build/best", "Compare the choices", [x.id]);
+    else if (n) add("avoid", `Keep your ${name} for now`, "None of yours would get much out of it right now. These are hard to replace, so wait for a better use.", "build/best", "Compare the choices");
   }
 
   // --- mistakes to avoid ---
-  const wait = active().filter(v => v.verdict === "wait" && !frust(v)), sure = new Set(r.community.flatMap(c => c.picks.map(p => p.id)));
+  const wait = active().filter(v => v.verdict === "wait" && !frust(v) && !askOf(v.id)), sure = new Set(r.community.flatMap(c => c.picks.map(p => p.id)));
   if (wait.length) add("avoid", `Do not evolve ${wait.length === 1 ? "this one" : `these ${n0(wait.length)}`} yet`, "They would miss their best move, which only comes from a Community Day or another event. Evolve them on the day.", "list/wait", "All that wait", wait.sort((a, b) => sure.has(b.id) - sure.has(a.id) || b.cp - a.cp).map(v => v.id));
   if (r.skip.length) { const x = r.skip[0]; add("avoid", `Do not power up ${r.skip.length === 1 ? "this one" : `these ${n0(r.skip.length)}`}, even with their high CP`, `${nm(V.get(x.id))} CP ${n0(V.get(x.id).cp)}: ${x.why.replace(/^./, c => c.toLowerCase())}. The stardust does more elsewhere.`, "build/best", "See why", r.skip.map(x => x.id)); }
   const slot = (id, k) => r.value.some(p => p.id === id && p.tms?.some(t => t.slot === k && t.tries));
@@ -67,11 +69,12 @@ function tipList() {
     add("habit", `Free ${fr.length === 1 ? "this shadow" : `these ${fr.length} shadows`} of Frustration ${e ? `from ${when(e.start)}` : "at the next Team Rocket takeover"}`, `It only comes off during a takeover, with one Charged TM each. ${kept ? `Keep ${kept} of your ${n0(item("charged tm"))} for that, and do not spend them on anything else. ` : ""}${e ? "" : "None is announced yet. "}${rest > 0 ? `${n0(rest)} more can follow when you have TMs to spare.` : ""}`.trim(), "list/wait", "All that wait", fr.map(v => v.id));
   }
   const w = r.wishes.find(x => x.where?.length);
-  if (w) add("habit", `Go for ${w.shadow ? "Shadow " : ""}${sp(w.species).n}`, `${w.where.join(". ")}. You have none, and it would add the most to your raid teams: ${w.uses.slice(0, 2).map(u => `${Math.round(u.pct)}% in ${typeName(u.type)}, where yours reach ${Math.round(u.pct - u.gain)}%`).join("; ")}.`, "wish", "See the wish list");
+  if (w) add("habit", `Go for ${w.shadow ? "Shadow " : ""}${sp(w.species).n}`, `${w.where.join(". ")}. You have none, and it would add the most to your raid teams: ${w.uses.slice(0, 2).map(u => `${Math.round(u.pct)}% in ${typeName(u.type)}, ${yours(u)}`).join("; ")}.`, "wish", "See the wish list");
   const dust = soon.filter(e => e.species?.length).map(e => ({ e, b: boosts(e).find(b => b.kind === "dust" && /catch/i.test(b.t) && !b.paid) })).filter(x => x.b).map(x => ({ ...x, each: catchDust(x.e.species[0], { mult: times(x.b.t), star: true }) })).map(x => ({ ...x, all: x.each * Math.min(3, (new Date(x.e.end) - new Date(x.e.start)) / 36e5) })).sort((a, b) => b.all - a.all)[0];
-  if (dust) add("habit", `Save your Star Pieces for ${when(dust.e.start)}`, `${dust.e.name.split(" | ")[0]}: ${dust.b.t}. Each ${sp(dust.e.species[0]).n} gives about ${n0(Math.floor(dust.each))} stardust with a Star Piece on.${countOf("Star Piece")}`, "howto/dust", "More on stardust");
+  const stop = dust && bonusEnd(dust.e);
+  if (dust) add("habit", new Date(dust.e.start) <= now() ? `Use a Star Piece now, until ${stop.toDateString() === now().toDateString() ? hour(stop) : when(dust.e.end)}` : `Save your Star Pieces for ${when(dust.e.start)}`, `${dust.e.name.split(" | ")[0]}: ${dust.b.t}. Each ${sp(dust.e.species[0]).n} gives about ${n0(Math.floor(dust.each))} stardust with a Star Piece on.${countOf("Star Piece")}`, "howto/dust", "More on stardust");
   const m = r.megas[0];
-  if (m) add("habit", `${m.evolve ? "Work towards" : "Use"} ${sp(m.form).n} in raids`, `It is the Mega that helps you most. It powers up ${andList(m.types.map(typeName))} moves for everyone in the raid. The first time costs ${n0(m.first)} Mega Energy, later times ${n0(m.next)} or nothing.${S.energy?.[m.form] === undefined ? "" : ` You have ${n0(S.energy[m.form])}.`}`, "raid/mega", "All my Megas", [m.id]);
+  if (m) add("habit", `${m.evolve ? "Work towards" : "Use"} ${sp(m.form).n} in raids`, `It is the Mega that helps you most. It powers up ${andList(m.types.map(typeName))} moves for everyone in the raid. The first time costs ${n0(m.first)} ${energyName(m.form)}, later times ${n0(m.next)} or nothing.${S.energy?.[m.form] === undefined ? "" : ` You have ${n0(S.energy[m.form])}.`}`, "raid/mega", "All my Megas", [m.id]);
   const swap = r.trades.filter(t => t.kind === "evolve");
   if (swap.length) add("habit", `Trade ${swap.length === 1 ? "this one" : "these"} instead of evolving`, `${swap[0].why}. Swap with someone who has the same kind, and you both save.`, "friends/trades", "See the trades", swap.map(t => t.id));
   const x = r.maxPlan?.[0];
@@ -83,7 +86,7 @@ function tipList() {
   // --- what makes the advice better ---
   const bad = active().filter(v => v.bad);
   if ((!remote || onApp) && !Object.keys(S.candy || {}).length) add("sharp", "Enter your candy", "Then the plan knows what you can really pay for. Only the families on your build plan matter.", "build/candy", "Enter candy");
-  if (!remote && bad.length) add("sharp", `Check ${plural(bad.length, "entry", "entries")} with an impossible CP`, "One of the numbers was probably mistyped, so the advice for these may be wrong.", "settings/rows", "Check them", bad.map(v => v.id));
+  if (bad.length) add("sharp", `Check ${plural(bad.length, "entry", "entries")} with an impossible CP`, "One of the numbers was probably mistyped, so the advice for these may be wrong.", badRows().slice(1), "Check them", bad.map(v => v.id));
   return out;
 }
 const TIPKIND = { do: ["Do these first", "build"], avoid: ["Mistakes to avoid", "transfer"], habit: ["Good for your collection", "keep"], sharp: ["For even better tips", "wait"] };

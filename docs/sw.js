@@ -1,7 +1,7 @@
 "use strict";
 /* Keeps the app on the phone, so that it opens without internet. FILES is filled in when the app is
    built: every file with its fingerprint. A new version is only used when all of it has arrived. */
-const APP = "10-8e71e2b6", FILES = {"app.js":["98b1e91844d6bb36182c1d0a"],"app.json":["1d47dc3a6afcb5da6e0103d5"],"ball.svg":["0835736887bf8328b5d6ca03"],"battle.js":["ac223282ae4fcf9dc74b7387"],"boot.js":["9c23269165b998a06ed5e67f"],"can.js":["4dc779f12f21fa624f169f87"],"engine.bin":["88b90303523883d236104c99"],"engine.js":["df7296711e8552e1e8eabe45"],"evolve.js":["a483ed8a876b9ee01c25c1e1"],"extras.js":["ee84a8fb3d6556bccdc26356"],"howto.js":["c26458128c1cf852c60a6dc6"],"icon.png":["c06732267f8adf4504a47065"],"index.html":["af79832173cb372f9710fd3b"],"lexend-LICENSE.txt":["cdfed8f91b0660b004befb74"],"lexend.woff2":["b7e7538f59bff1812841d762"],"more.js":["e0f2e5df6aa3bc787c6a028f"],"phone.js":["9724cc5911eb17b235104335"],"purify.js":["d03986302bccac262629fdea"],"shadow.js":["b74f2378720d6ce99c6e4c66"],"shots.js":["fe3c1ff5eca18417fa53682b"],"style.css":["2e9c1c0b2215ffd4fee7e705"],"tips.js":["b34875076bc94c8b97355ec0"],"touch.png":["e0a20ea305bc270af57e71f1"],"tour.js":["fb9431d2f805ff4001c67cbc"],"trainer.js":["cbd96f990684b53bdf5ac79a"],"value.js":["f79527ee97d7f998dd4c812a"]}, LATER = {"ocr/LICENSE.txt":["c6596eb7be8581c18be736c8"],"ocr/eng.traineddata.gz":["45b4cb346724ac1774f1c36f"],"ocr/tesseract-core-simd-lstm.wasm.js":["c58b46a4c796c0b8afccf775"],"ocr/tesseract.min.js":["000c27d9cd0def655f77b36c"],"ocr/worker.min.js":["576b7df7e3393e137e518493"]};
+const APP = "11-3d0d4688", FILES = {"app.js":["bb97d5c2be9216142f577d27"],"app.json":["1d47dc3a6afcb5da6e0103d5"],"ball.svg":["0835736887bf8328b5d6ca03"],"battle.js":["930ee171c47d7cef56a67cb4"],"boot.js":["dd8137cafb0709ee24f2a8ac"],"can.js":["3fef7894808b541345ca5aa5"],"engine.bin":["2521183ed63406a2642b9e83"],"engine.js":["7318c85c0ccfdb5a306af630"],"evolve.js":["98313409eafb619b01e95e13"],"extras.js":["e8119885cbb7381b2d2c9e40"],"howto.js":["380c5b6e20f73d13a0026e93"],"icon.png":["c06732267f8adf4504a47065"],"index.html":["21b026f3c31d1ed970608af8"],"lexend-LICENSE.txt":["cdfed8f91b0660b004befb74"],"lexend.woff2":["b7e7538f59bff1812841d762"],"more.js":["57fd4f14303cc35513b833f9"],"phone.js":["522771c2c5605a38e84d125f"],"purify.js":["e8150bba8c9fbee9e5df3d2f"],"scans.js":["b7490538f46b740d9701d33a"],"shadow.js":["7720cd06966efcd99751b7f6"],"shots.js":["fe3c1ff5eca18417fa53682b"],"style.css":["f9b3938995c13736db3bf4d5"],"tips.js":["96975e039731e54671655896"],"touch.png":["e0a20ea305bc270af57e71f1"],"tour.js":["77c12bdf9acb6a25e9513ad7"],"trainer.js":["e9be7efef128fe18a5b14fe8"],"value.js":["c5a2dc9b2bd6802a0c012771"]}, LATER = {"ocr/LICENSE.txt":["c6596eb7be8581c18be736c8"],"ocr/eng.traineddata.gz":["45b4cb346724ac1774f1c36f"],"ocr/tesseract-core-simd-lstm.wasm.js":["c58b46a4c796c0b8afccf775"],"ocr/tesseract.min.js":["000c27d9cd0def655f77b36c"],"ocr/worker.min.js":["576b7df7e3393e137e518493"]};
 const HERE = "pogo-app-" + APP, PICS = "pogo-pictures", at = p => new URL(p, self.registration.scope).href;
 
 async function good(b, sum) {
@@ -27,7 +27,18 @@ async function getAll(list, say) {
   }));
 }
 self.addEventListener("install", e => e.waitUntil(getAll(FILES, true)));
+// The big files that come later are taken over from the version before. Otherwise they would be fetched
+// again for every version, and reading screenshots would need the internet until then.
+async function takeOver() {
+  const here = await caches.open(HERE);
+  for (const k of await caches.keys()) {
+    if (!k.startsWith("pogo-app-") || k === HERE) continue;
+    const old = await caches.open(k);
+    for (const [p, [sum]] of Object.entries(LATER)) { const r = await old.match(at(p)); if (r?.headers.get("X-Sum") === sum && !await here.match(at(p))) await here.put(at(p), r); }
+  }
+}
 self.addEventListener("activate", e => e.waitUntil((async () => {
+  await takeOver().catch(x => console.warn(x)); // no room, for example: then they come from the internet
   for (const k of await caches.keys()) if (k.startsWith("pogo-app-") && k !== HERE) await caches.delete(k);
   await self.clients.claim();
 })()));

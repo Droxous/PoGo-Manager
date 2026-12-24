@@ -29,31 +29,58 @@ function reasons() {
   const have = owned(), wish = new Map(S.report.wishes.filter(w => !w.shadow).map(w => [w.species, w])), cd = new Map(), need = new Map();
   for (const c of S.report.community) for (const s of c.species || []) if (!D.species[s]?.m) cd.set(sp(s).y, c);
   for (const p of S.report.plan) if (!p.wait && p.candy && p.can !== "yes" && need.size < 12 && !need.has(sp(p.role.form).y)) need.set(sp(p.role.form).y, p);
-  return s => {
-    const l = [], f = family(s), w = f.map(x => wish.get(x)).find(Boolean), c = cd.get(sp(s).y), p = need.get(sp(s).y), miss = f.filter(x => !have.has(sp(x).d) && !D.species[x].m);
+  return (s, stays) => { // a costume that stays as it is cannot evolve
+    const l = [], f = stays ? [s] : family(s), w = f.map(x => wish.get(x)).find(Boolean), c = cd.get(sp(s).y), p = need.get(sp(s).y), miss = f.filter(x => !have.has(sp(x).d) && !D.species[x].m);
     if (miss.includes(s)) l.push(["New for your Pokédex", "good"]);
     if (w) l.push([`Wish list: strong ${w.uses[0].type} attacker`, "good"]);
     if (c) l.push([`Community Day ${when(c.start)}`, ""]);
-    if (p) l.push([`Candy for your ${sp(p.role.form).n}`, ""]);
+    if (p) l.push([`Candy for your ${nm(V.get(p.id))}`, ""]);
     if (miss.length && !miss.includes(s)) l.push([`Evolves into ${sp(miss[0]).n.replace(/ \(.+/, "")}, still missing`, "", true]); // nice to know, no reason by itself
     return l;
   };
 }
 const why = l => l.map(([t, c]) => `<span class="tag ${c}">${esc(t)}</span>`).join(" ");
 
+/* ---------- what events bring ---------- */
+const isOver = t => t.end && new Date(t.end) <= now();
+const tasksNow = () => (S.tasks || []).filter(t => !isOver(t));
+const taskEvent = t => t.group ? `<span class="tag">${esc(t.group)}${t.end ? `, until ${when(t.end)}` : ""}</span>` : "";
+const megaBase = form => form.replace(/_(mega|primal)(_\w)?$/, "");
+// Where the Mega Energy for a Mega can come from right now.
+function energyTasks(form) {
+  const by = new Map();
+  for (const t of tasksNow()) for (const i of t.items || []) if (i.species === megaBase(form)) by.set(i.n, [...(by.get(i.n) || []), t]);
+  return [...by].sort((a, b) => b[0] - a[0]).map(([n, l]) => `<p class="small"><b>${n0(n)} from Field Research:</b> ${l.map(t => esc(t.text) + (t.end ? ` (until ${when(t.end)})` : "")).join(", or ")}</p>`).join("");
+}
+// At most three lines on what an event has for him. Nothing when its page could not be read.
+function spotLines(e, r = reasons()) {
+  const have = owned(), fresh = [], use = [], raids = [], seen = new Set(), named = new Set();
+  const at = l => { const m = new Map(); for (const [w, t] of l) m.set(w, [...(m.get(w) || []), t]); return [...m].map(([w, x]) => `${x.join(", ")} (${w})`).join(", "); };
+  for (const s of e.spots || []) for (const x of s.mons) {
+    const k = D.species[x.species]; if (!k || k.m) continue;
+    if (!have.has(k.d)) { if (!seen.has(k.d)) fresh.push([esc(s.where), esc(k.n)]); seen.add(k.d); continue; }
+    const w = r(x.species, x.stays).find(([t, , minor]) => !minor && /^(Wish|Candy)/.test(t));
+    if (w && use.length < 4 && !named.has(x.species)) { named.add(x.species); use.push(`${esc(k.n)} ${esc(s.where)} (${esc(w[0][0].toLowerCase() + w[0].slice(1))})`); }
+  }
+  for (const s of e.spots || []) if (/[35]-star|Mega/.test(s.where)) raids.push(`${esc(s.where[0].toUpperCase() + s.where.slice(1))}: ${s.mons.map(x => esc(x.name || sp(x.species).n)).join(", ")}`);
+  return [fresh.length ? `<b class="good">New for your Pokédex:</b> ${at(fresh)}` : "", use.length ? `<b>Useful:</b> ${use.join(", ")}` : "", raids.join(". ")].filter(Boolean);
+}
+const xpSentence = e => (e.kind === "community-day" ? "" : e.note || "").match(/[^.]*\d[\d,]* XP\b[^.]*\./)?.[0].trim() || "";
+
 /* ---------- research and eggs ---------- */
 function finds() {
-  const r = reasons(), tab = ui.finds || "tasks", tasks = (S.tasks || []).map(t => ({ t, rs: t.rewards.map(x => [x, r(x.species)]) })), eggs = new Map();
+  const megas = new Map(S.report.megas.map(m => [megaBase(m.form), m.form])), item = i => i.species ? megas.has(i.species) ? [["For " + sp(megas.get(i.species)).n, "good"]] : [["You have none that can use it", "", true]] : [["Works for any Pokémon", ""]];
+  const r = reasons(), tab = ui.finds || "tasks", tasks = tasksNow().map(t => ({ t, rs: [...t.rewards.map(x => [x, r(x.species, x.stays)]), ...(t.items || []).map(x => [x, item(x)])] })), eggs = new Map();
   const rank = l => Math.min(9, l.reduce((n, [, c, minor]) => n + (minor ? .1 : c ? 2 : 1), 0));
   tasks.forEach(x => x.score = Math.max(...x.rs.map(([, l]) => rank(l)))); tasks.sort((a, b) => b.score - a.score);
-  for (const e of S.eggs || []) { const k = e.km + (e.sync ? " Adventure Sync" : e.gift ? " from gifts" : ""); eggs.set(k, [...(eggs.get(k) || []), [e, r(e.species)]]); }
+  for (const e of S.eggs || []) { const k = e.km + (e.sync ? " Adventure Sync" : e.gift ? " from gifts" : ""); eggs.set(k, [...(eggs.get(k) || []), [e, r(e.species, e.stays)]]); }
   const cp = x => x.min ? `CP ${n0(x.min)}${x.max > x.min ? " to " + n0(x.max) : ""}` : "";
-  const one = ([x, l], egg) => `<div class="line">${pic(x.species)}<div class="grow"><b>${esc(sp(x.species).n)}</b><div class="small muted">${[egg ? "" : cp(x), egg && x.rarity >= 4 ? "rare" : "", x.regional ? "only in some regions" : "", x.shiny ? "can be shiny" : ""].filter(Boolean).join(" · ")}</div>${l.length ? `<div class="chips" style="margin-top:.25rem">${why(l)}</div>` : ""}</div></div>`;
+  const one = ([x, l], egg) => x.n ? `<div class="line">${x.species ? pic(megas.get(x.species) || x.species) : BALL}<div class="grow"><b>${esc(`${n0(x.n)} ${x.name}`)}</b>${x.species ? `<div class="small muted">for ${esc(sp(x.species).n)}</div>` : ""}<div class="chips" style="margin-top:.25rem">${why(l)}</div></div></div>` : `<div class="line">${pic(x.species)}<div class="grow"><b>${esc(x.name || sp(x.species).n)}</b><div class="small muted">${[egg ? "" : cp(x), egg && x.rarity >= 4 ? "rare" : "", x.regional ? "only in some regions" : "", x.shiny ? "can be shiny" : ""].filter(Boolean).join(" · ")}</div>${l.length ? `<div class="chips" style="margin-top:.25rem">${why(l)}</div>` : ""}</div></div>`;
   const only = ui.findsAll ? x => true : x => x.some(([, , minor]) => !minor);
   const T = tasks.filter(x => only(x.rs.flatMap(y => y[1]))), E = [...eggs].map(([k, l]) => [k, l.filter(x => only(x[1])).sort((a, b) => rank(b[1]) - rank(a[1])), l.length]).filter(x => x[1].length);
   main.innerHTML = head("Research & eggs", "What field research and eggs give right now, and which of it helps you.", `<label class="c"><input type="checkbox" id="findsall" ${ui.findsAll ? "checked" : ""}> Show everything</label>`) + tabs("finds", [["tasks", "Research tasks"], ["eggs", "Eggs"]], tab) +
-    (tab === "tasks" ? `<p class="muted" style="margin-bottom:1rem">The highest CP shown means a perfect 15/15/15. Spin stops to find tasks, and delete the ones that do not help.</p><div class="grid wide">${T.map(x => `<div class="panel"><h3>${esc(x.t.text)}</h3>${x.rs.map(y => one(y)).join("")}</div>`).join("") || empty(S.tasks?.length ? "None of the current tasks give something you need." : "No task list yet. Update game data in Sheet & settings.")}</div>`
-      : `<div class="grid wide">${E.map(([k, l, n]) => `<div class="panel"><div class="row between"><h2>${esc(k)}</h2><span class="small muted">${l.length} of ${n}</span></div>${l.map(x => one(x, true)).join("")}</div>`).join("") || empty(S.eggs?.length ? "No current egg holds something you need." : "No egg list yet. Update game data in Sheet & settings.")}</div>`) + `<p class="small muted" style="margin-top:1rem">${liveText()}</p>`;
+    (tab === "tasks" ? `<p class="muted" style="margin-bottom:1rem">The highest CP shown means a perfect 15/15/15. Spin stops to find tasks, and delete the ones that do not help.</p><div class="grid wide">${T.map(x => `<div class="panel"><h3>${esc(x.t.text)}</h3>${taskEvent(x.t)}${x.rs.map(y => one(y)).join("")}</div>`).join("") || empty(S.tasks?.length ? "None of the current tasks give something you need." : `No task list yet. ${dataHow()}.`)}</div>`
+      : `<div class="grid wide">${E.map(([k, l, n]) => `<div class="panel"><div class="row between"><h2>${esc(k)}</h2><span class="small muted">${l.length} of ${n}</span></div>${l.map(x => one(x, true)).join("")}</div>`).join("") || empty(S.eggs?.length ? "No current egg holds something you need." : `No egg list yet. ${dataHow()}.`)}</div>`) + `<p class="small muted" style="margin-top:1rem">${liveText()}</p>`;
 }
 function liveText() {
   const t = S.live || S.built, h = Math.round((Date.now() - new Date(t)) / 36e5);
@@ -61,17 +88,18 @@ function liveText() {
 }
 
 /* ---------- new versions of the program ---------- */
-let prog; // { build, ready, error, can }
+let prog; // { build, ready, error, why, temp, can }
 async function programLook(force) {
   if (remote) return;
   prog = await api("program", { do: "look", force: !!force }).catch(() => prog || api("program").catch(() => null));
   drawProgram(); const n = $("#prognote"); if (n) n.innerHTML = programNote();
 }
-const programNote = () => prog?.ready && !remote ? `<div class="say build row between" style="margin:1rem 0"><div><b>A new version of PoGo Manager is ready</b><p>It starts by itself the next time you open the program. Your list stays as it is.</p></div><button class="btn" data-act="programrestart">Start it now</button></div>` : "";
+const programNote = () => prog?.ready && !remote ? `<div class="say build row between" style="margin:1rem 0"><div><b>A new version of PoGo Manager is ready</b><p>It starts by itself the next time you open the program. Your list stays as it is.</p></div><button class="btn" data-act="programrestart">Start it now</button></div>`
+  : prog?.temp && !remote ? '<div class="say wait" style="margin:1rem 0"><b>PoGo Manager was not taken out of its zip file</b><p>It runs from a folder for temporary files, which Windows clears now and then. Close it, open the zip file you downloaded, drag <b>PoGo Manager</b> to the desktop and open it there. Your list is kept somewhere else and stays as it is.</p></div>' : "";
 const programPanel = () => remote ? "" : `<div class="panel stack"><h2>The program itself</h2><div id="progbox" class="stack">${programText()}</div></div>`;
 function programText() {
   if (!prog) return '<p class="muted">Checking…</p>';
-  return `<p class="muted">This is version ${prog.build}. ${prog.ready ? `Version ${prog.ready} is ready and starts the next time you open the program.` : prog.can ? "New versions come in by themselves. Each one is tried on a copy of your list before it is used, and nothing about you or your list is sent." : "This copy cannot replace itself."}</p>${prog.error && !prog.ready ? '<p class="small muted">The last look for a new version did not work. It is tried again by itself.</p>' : ""}${prog.can ? `<div class="row">${prog.ready ? '<button class="btn main" data-act="programrestart">Start it now</button>' : '<button class="btn" data-act="programlook">Look for a new version</button>'}</div><label class="c"><input type="checkbox" data-set="holdProgram" ${S.settings.holdProgram ? "checked" : ""}> Do not fetch new versions</label>` : ""}`;
+  return `<p class="muted">This is version ${prog.build}. ${prog.ready ? `Version ${prog.ready} is ready and starts the next time you open the program.` : prog.can ? "New versions come in by themselves. Each one is tried on a copy of your list before it is used, and nothing about you or your list is sent." : "This copy cannot replace itself."}</p>${!prog.error || prog.ready ? "" : prog.why ? `<p class="warn">${esc(prog.why)}.</p>` : '<p class="small muted">The last look for a new version did not work. It is tried again by itself.</p>'}${prog.can ? `<div class="row">${prog.ready ? '<button class="btn main" data-act="programrestart">Start it now</button>' : '<button class="btn" data-act="programlook">Look for a new version</button>'}</div><label class="c"><input type="checkbox" data-set="holdProgram" ${S.settings.holdProgram ? "checked" : ""}> Do not fetch new versions</label>` : ""}`;
 }
 function drawProgram() { const b = $("#progbox"); if (b) b.innerHTML = programText(); }
 async function programRestart(b) {
@@ -85,20 +113,20 @@ async function programRestart(b) {
   toast("Close this window and open PoGo Manager again");
 }
 // With nothing on the list yet, the first page only asks where to start.
-const welcome = () => `<div class="hero"><h1>Welcome to PoGo Manager</h1><p>It says which of your Pokémon to keep, build, evolve and transfer.</p></div><section><h2>Start with your list</h2><div class="grid"><div class="panel stack"><h3>From an Excel sheet</h3><p class="muted small">The columns are found by their names: Pokémon, CP and the three IVs are enough.</p><a class="btn main" href="#settings">Import a sheet</a></div><div class="panel stack"><h3>From another computer</h3><p class="muted small">Use a backup file that was saved there.</p><a class="btn" href="#settings">Open a backup file</a></div><div class="panel stack"><h3>One by one</h3><p class="muted small">Type them in, or read them from screenshots of the appraisal.</p><a class="btn" href="#add">Add Pokémon</a></div></div></section>`;
+const welcome = () => `<div class="hero"><h1>Welcome to PoGo Manager</h1><p>It says which of your Pokémon to keep, build, evolve and transfer.</p></div><section><h2>Start with your list</h2><div class="grid"><div class="panel stack"><h3>From an Excel sheet</h3><p class="muted small">The columns are found by their names: Pokémon, CP and the three IVs are enough.</p><a class="btn main" href="#settings">Import a sheet</a></div><div class="panel stack"><h3>From another computer</h3><p class="muted small">Use a backup file that was saved there.</p><a class="btn" href="#settings/backup">Open a backup file</a></div><div class="panel stack"><h3>One by one</h3><p class="muted small">Type them in, or read them from screenshots of the appraisal.</p><a class="btn" href="#add">Add Pokémon</a></div></div></section>`;
 
 /* ---------- where the data comes from ---------- */
 const SOURCES = [["Pokémon, moves and prices", ["gm"], 1], ["Battle League moves", ["pvpoke"], 1], ["Battle League rankings", ["r500", "r1500", "r2500", "r10000"], 1], ["Raids", ["raids"]], ["Team Rocket teams", ["rocket"]], ["Events", ["events"]], ["Field research", ["research"]], ["Eggs", ["eggs"]], ["List of shinies", ["shiny"], 1], ["List of pictures", ["art"], 1]];
 // One line for each kind of data: when it last came in, and whether something is wrong with it.
 const sourceList = () => SOURCES.map(([name, keys, big]) => {
   const h = keys.map(k => S.health?.[k]).filter(Boolean), bad = h.find(x => x.bad), good = h.map(x => x.good || S.built).sort()[0] || S.built;
-  return { name, big, bad: bad?.bad || "", good, via: h.find(x => x.via)?.via || "" };
+  return { name, big, bad: bad?.bad || "", good, via: h.find(x => x.via)?.via || "", unread: h.flatMap(x => x.unread || []) };
 });
 const sickSources = () => sourceList().filter(s => s.bad);
 const daysOld = t => Math.floor((now() - new Date(t)) / 864e5);
 function healthBox() {
-  const l = sourceList(), n = l.filter(s => s.bad).length;
-  return `<details ${n ? "open" : ""}><summary>${n ? `${plural(n, "source")} did not answer last time` : "All sources are working"}</summary><div style="margin-top:.5rem">${l.map(s => `<div class="line"><b class="${s.bad ? "warn" : "good"}" style="width:1.4rem">${s.bad ? "!" : "✓"}</b><div class="grow"><b>${s.name}</b><div class="small muted">${s.bad ? `Still using what came in on ${when(s.good)}. It is tried again by itself.` : `Came in on ${when(s.good)}${s.via ? `, from a stand-in: ${esc(s.via)}` : ""}.`}</div></div></div>`).join("")}</div><p class="small muted" style="margin-top:.5rem">Each source is on its own: when one stops, the others go on, and most have a second and third place to come from.</p></details>`;
+  const l = sourceList(), n = l.filter(s => s.bad).length, lost = l.reduce((a, s) => a + s.unread.length, 0);
+  return `<details ${n ? "open" : ""}><summary>${n ? `${plural(n, "source")} did not answer last time` : "All sources are working"}${lost ? `. ${plural(lost, "entry", "entries")} could not be read` : ""}</summary><div style="margin-top:.5rem">${l.map(s => `<div class="line"><b class="${s.bad ? "warn" : "good"}" style="width:1.4rem">${s.bad ? "!" : "✓"}</b><div class="grow"><b>${s.name}</b><div class="small muted">${s.bad ? `Still using what came in on ${when(s.good)}. It is tried again by itself.` : `Came in on ${when(s.good)}${s.via ? `, from a stand-in: ${esc(s.via)}` : ""}.`}${s.unread.length ? ` ${plural(s.unread.length, "entry", "entries")} could not be read: ${esc(s.unread.slice(0, 5).join(", "))}${s.unread.length > 5 ? " and more" : ""}.` : ""}</div></div></div>`).join("")}</div><p class="small muted" style="margin-top:.5rem">Each source is on its own: when one stops, the others go on, and most have a second and third place to come from.</p></details>`;
 }
 // Only worth a word on the first page when it goes on for weeks.
 function oldDataNote() {
@@ -124,7 +152,9 @@ function howTo() {
   const best = new Map();
   for (const v of active()) for (const d of v.evo?.dex || []) best.set(d, { v, to: v.evo.to, hold: v.evo.answer === "wait", candy: v.evo.pay?.candy || 0 });
   for (const b of S.bosses) add(b.species, "In raids now");
-  for (const t of S.tasks || []) for (const x of t.rewards) add(x.species, "Research: " + t.text);
+  const evs = (S.calendar || []).filter(e => e.spots && new Date(e.end) > now()).sort((a, b) => a.start.localeCompare(b.start));
+  for (const e of evs) for (const s of e.spots) if (new Date(e.start) > now() || !/raids/i.test(s.where)) for (const x of s.mons) add(x.species, `${e.name}${new Date(e.start) > now() ? ` from ${when(e.start)}` : ""}, ${s.where}`);
+  for (const t of tasksNow()) for (const x of t.rewards) add(x.species, "Research: " + t.text);
   for (const e of S.eggs || []) add(e.species, `${e.km} eggs${e.regional ? ", only in some regions" : ""}`);
   for (const e of S.calendar || []) if (new Date(e.end) > now()) for (const s of e.species || []) add(s, `${EV[e.kind] || "Event"} ${when(e.start)}`);
   return { w, best };
@@ -156,7 +186,7 @@ function calendarBox() {
 function linkBox() {
   return `<section><h2>Official pages and guides</h2><div class="panel row">${[["https://store.pokemongo.com/offer-redemption", "Redeem a promo code"], ["https://pokemongo.com/news", "Pokémon GO news"], ["https://leekduck.com/events/", "Event details"], ["https://pvpoke.com/", "PvPoke battle rankings"]].map(([u, t]) => ext(u, t)).join("")}</div></section>`;
 }
-const ext = (u, t, cls = "btn") => `<a class="${cls}" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${t}</a>`;
+const ext = (u, t, cls = "btn") => `<a class="${cls}" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>`;
 
 /* ---------- print ---------- */
 function printBox() { let el = $("#print"); if (!el) { el = document.createElement("div"); el.id = "print"; document.body.append(el); } return el; }
@@ -200,6 +230,15 @@ async function printNow(el) {
 }
 
 /* ---------- this computer: town and second copy ---------- */
+// Home says so when there is no second copy, or when it stopped working some days ago.
+function copyNote() {
+  const c = S.copy; if (!c || remote) return "";
+  const box = (h, t, b) => `<div class="say wait stack" style="margin:1rem 0"><div><b>${h}</b><p>${t}</p></div><div class="row">${b}</div></div>`, look = '<a class="btn" href="#settings/copy">Choose a folder</a>';
+  if (c.at || c.error) return box("The second copy of your list is out of date", `${c.at ? `The last good one is from ${when(c.at)}.` : "It has not worked yet."} ${c.error ? `The last try did not work: ${esc(c.error)}.` : ""}`, '<a class="btn" href="#settings/copy">Look at it</a>');
+  const name = c.to && esc(c.to.split(/[\\/]/).filter(Boolean).pop()), use = c.to ? `<button class="btn main" data-copyto="${esc(c.to)}">Keep a copy in ${name}</button>` : "";
+  return c.lost ? box("Choose the folder for the second copy again", "The file that says where it goes was damaged, so no second copy is made right now. Your list itself is fine.", `${use}${look}<button class="btn" data-act="copylater">No second copy</button>`)
+    : box("Your list is only on this computer", `If something happens to the computer, the list is gone too. A second copy ${c.to ? `in ${name}` : "on a USB stick or in OneDrive"} keeps it safe, and is made by itself after every change.`, `${use || look}<button class="btn" data-act="copylater">Not now</button>`);
+}
 // The chosen folder already had a list in it, for example from the old computer.
 function copyFound(r) {
   if (!r?.found) return;
@@ -214,7 +253,7 @@ async function pcBoxes() {
     : `${p.suggest.length ? `<div class="row">${p.suggest.map(x => `<button class="btn" data-copyto="${esc(x)}">Use ${esc(x.split(/[\\/]/).filter(Boolean).pop())}</button>`).join("")}</div>` : ""}<form id="copyform" class="row" style="flex-wrap:nowrap"><input type="text" id="copydir" placeholder="Other folder, such as E:\\" aria-label="Folder for the copy" autocomplete="off" style="flex:1;min-width:0"><button class="btn">Use it</button></form>`;
 }
 const pcPanels = () => `<div class="panel stack" id="town-panel"><h2>Weather near you</h2><p class="muted">Shows which types are boosted and sets the weather for raids. Only the town's position, to within a few miles, is sent to the free service Open-Meteo.</p><div id="townbox" class="stack"></div></div>
-  <div class="panel stack"><h2>Second copy</h2><p class="muted">Keeps a spare copy of the list in OneDrive or on a USB stick after every change, in case something happens to this computer.</p><div id="copybox" class="stack"></div></div>`;
+  <div class="panel stack" id="copy-panel"><h2>Second copy</h2><p class="muted">Keeps a spare copy of the list in OneDrive or on a USB stick after every change, in case something happens to this computer.</p><div id="copybox" class="stack"></div></div>`;
 async function findTown(q) {
   const l = await api("pc/find?q=" + encodeURIComponent(q)); ui.towns = l;
   $("#townlist").innerHTML = l.length ? l.map((p, i) => `<button class="btn" data-town="${i}">${esc(p.name)}</button>`).join("") : '<p class="muted">Not found. Try the nearest larger town.</p>';
@@ -284,7 +323,7 @@ const stockData = () => ({ candy: ui.stock || {}, ...(ui.dust != null ? { dust: 
 function stockPanel() {
   if (!stockCount()) return "";
   const num = (l, a, v) => `<label class="f">${l}<input type="number" inputmode="numeric" min="0" ${a} value="${v}"></label>`;
-  return `<div class="panel stack"><h3>Candy and stardust seen</h3><p class="small muted">Check them against the game before saving.</p>${ui.dust != null ? `<div class="row stock"><b>Stardust</b>${num("Now", "data-sdust", ui.dust)}<span class="small muted">was ${n0(item("stardust") || 0)}</span><button class="btn sm" data-nostock="dust">Leave out</button></div>` : ""}${Object.entries(ui.stock || {}).map(([f, c]) => `<div class="row stock">${pic(famPic(f))}<b>${esc(famName(f))}</b>${num("Candy", `data-sn="${f}"`, c.n)}${num("XL candy", `data-sx="${f}"`, c.xl)}${S.candy?.[f] ? `<span class="small muted">was ${n0(S.candy[f].n)}</span>` : ""}<button class="btn sm" data-nostock="${f}">Leave out</button></div>`).join("")}</div>`;
+  return `<div class="panel stack"><h3>Candy and stardust seen</h3><p class="small muted">Check them against the game before saving.</p>${ui.dust != null ? `<div class="row stock"><b>Stardust</b>${num("Now", "data-sdust", ui.dust)}${bigNote(ui.dust)}<span class="small muted">was ${n0(item("stardust") || 0)}</span><button class="btn sm" data-nostock="dust">Leave out</button></div>` : ""}${Object.entries(ui.stock || {}).map(([f, c]) => `<div class="row stock">${pic(famPic(f))}<b>${esc(famName(f))}</b>${num("Candy", `data-sn="${f}"`, c.n)}${num("XL candy", `data-sx="${f}"`, c.xl)}${S.candy?.[f] ? `<span class="small muted">was ${n0(S.candy[f].n)}</span>` : ""}<button class="btn sm" data-nostock="${f}">Leave out</button></div>`).join("")}</div>`;
 }
 function stockEdit(t) {
   const d = t.dataset, n = Math.max(0, Math.round(+t.value || 0));
@@ -298,23 +337,24 @@ function monday() { const d = now(); return dayKey(new Date(d.getFullYear(), d.g
 function todoList() {
   const wk = monday(), l = [], a = active(), add = (group, x) => l.push({ group, ...x }), end = +now() + 7 * 864e5;
   const soon = e => new Date(e.end) > now() && +new Date(e.start) < end;
-  for (const c of S.report.community) if (c.species && soon(c)) add("Play", { key: "cd:" + c.name + c.start, pic: pic(c.species[0]), t: c.name, s: `${when(c.start)}, ${evHours({ ...c, kind: "community-day" })}. ${c.picks.length ? `Evolve ${plural(c.picks.length, "Pokémon", "Pokémon")} from the plan, with ${n0(c.picks.reduce((n, p) => n + p.candy, 0))} candy ready.` : "Catch some and evolve the best ones."}`, b: '<a class="btn sm" href="#cd">See the plan</a>' });
+  for (const c of S.report.community) if (c.species && soon(c)) add("Play", { key: "cd:" + c.name + c.start, pic: pic(c.species[0]), t: c.name, s: `${c.on ? `On now, until ${hour(c.end)}` : `${when(c.start)}, ${evHours({ ...c, kind: "community-day" })}`}. ${c.picks.length ? `Evolve ${plural(c.picks.length, "Pokémon", "Pokémon")} from the plan, with ${n0(c.picks.reduce((n, p) => n + p.candy, 0))} candy ready.` : "Catch some and evolve the best ones."} ${evHelp(c)}`, b: '<a class="btn sm" href="#cd">See the plan</a>' });
   const bosses = new Set(S.bosses.map(b => b.species + (b.shadow ? "*" : "")));
-  for (const w of S.report.wishes.filter(w => bosses.has(w.species + (w.shadow ? "*" : ""))).slice(0, 3)) add("Play", { key: `raid:${w.species}${w.shadow ? "*" : ""}:${wk}`, pic: pic(w.species, w), t: `Raid ${w.shadow ? "Shadow " : ""}${sp(w.species).n}`, s: `In raids now. You have none, and it would be a strong ${w.uses[0].type} attacker.`, b: `<button class="btn sm" data-next="${w.species}" data-shadow="${w.shadow ? 1 : ""}">My team</button>` });
+  for (const w of S.report.wishes.filter(w => bosses.has(w.species + (w.shadow ? "*" : ""))).slice(0, 3)) add("Play", { key: `raid:${w.species}${w.shadow ? "*" : ""}:${wk}`, pic: pic(w.species, w), t: `Raid ${w.shadow ? "Shadow " : ""}${sp(w.species).n}`, s: `In raids now. You have none, and it would ${wishRole(w.uses[0])}.`, b: `<button class="btn sm" data-next="${w.species}" data-shadow="${w.shadow ? 1 : ""}">My team</button>` });
   const mine = new Map(S.report.events.map(e => [e.name + e.start, e]));
-  for (const e of (S.calendar || []).filter(e => ["raid-hour", "raid-day", "pokemon-spotlight-hour", "max-battles"].includes(e.kind) && soon(e)).slice(0, 4)) add("Play", { key: "ev:" + e.name + e.start, pic: e.species?.length ? pic(e.species[0]) : BALL, t: e.name, s: `${new Date(e.start).toLocaleDateString("en-US", { weekday: "long" })} ${when(e.start)}, ${hour(e.start)} to ${hour(e.end)}. ${mine.get(e.name + e.start)?.tip || ""}` });
+  for (const e of (S.calendar || []).filter(e => ["raid-hour", "raid-day", "pokemon-spotlight-hour", "max-battles"].includes(e.kind) && soon(e)).slice(0, 4)) add("Play", { key: "ev:" + e.name + e.start, pic: e.species?.length ? pic(e.species[0]) : BALL, t: e.name, s: `${new Date(e.start).toLocaleDateString("en-US", { weekday: "long" })} ${when(e.start)}, ${hour(e.start)} to ${hour(e.end)}. ${[mine.get(e.name + e.start)?.tip, evHelp(e)].filter(Boolean).join(" ")}` });
   for (const f of (S.friends || []).filter(f => f.due && f.level < 5 && daysTo(f.due) <= 7)) { const n = daysTo(f.due); add("Play", { key: "friend:" + f.id + f.due, pic: BALL, t: `${f.name}: ${FLEVEL[f.level + 1]} Friends ${n <= 0 ? "now" : n === 1 ? "tomorrow" : `in ${n} days`}`, s: `Agree on a time, and both turn on a Lucky Egg first.${countOf("Lucky Egg")}`, b: '<a class="btn sm" href="#friends/list">Friends</a>' }); }
   const r = reasons();
-  for (const t of (S.tasks || []).map(t => ({ t, x: t.rewards.find(x => r(x.species).some(y => /^Wish/.test(y[0]))) })).filter(x => x.x).slice(0, 2)) add("Play", { key: `task:${t.t.text}:${wk}`, pic: pic(t.x.species), t: `Research: ${t.t.text}`, s: `Can give ${sp(t.x.species).n}. ${r(t.x.species).find(y => /^Wish/.test(y[0]))[0]}.` });
+  for (const t of tasksNow().map(t => ({ t, x: t.rewards.find(x => r(x.species, x.stays).some(y => /^Wish/.test(y[0]))) })).filter(x => x.x).slice(0, 2)) add("Play", { key: `task:${t.t.text}:${wk}`, pic: pic(t.x.species), t: `Research: ${t.t.text}`, s: `Can give ${sp(t.x.species).n}. ${r(t.x.species).find(y => /^Wish/.test(y[0]))[0]}.` });
 
   const wt = walkTodo(); if (wt) add("Play", { key: `walk:${S.report.walks[0].id}:${wk}`, ...wt });
   const yes = canDo(S.report.can).filter(p => !p.after), top = yes.slice(0, 3), more = yes.find(p => valueKind(p) !== "moves" && !top.includes(p));
   for (const p of more ? [...top, more] : top) { const v = V.get(p.id), moves = valueKind(p) === "moves", tm = (p.tms || []).filter(t => t.tries); add("Build", { pic: pic(p.role.form, v), t: valueName(p), s: `Your CP ${n0(v.cp)}. ${p.gain}. ${p.dust ? n0(p.dust) + " stardust" : "No stardust"}${p.candy ? `, ${n0(p.candy)} candy` : ""}${p.xl ? `, ${n0(p.xl)} XL` : ""}.`, b: moves ? tm.length === 1 && !tm[0].none ? `<button class="btn sm" data-act="tm" data-id="${v.id}" data-move="${tm[0].move}" data-slot="${tm[0].slot}">I taught it</button>` : `<button class="btn sm" data-open="${v.id}">Show it</button>` : `<button class="btn sm" data-act="did" data-id="${v.id}" data-form="${p.role.form}" data-level="${p.role.level || ""}">I did this</button>` }); }
   const rc = rareWorth()[0]; if (rc) add("Build", { key: `rare:${rc.id}:${wk}`, pic: pic(rc.role.form, V.get(rc.id)), t: `Rare Candy: ${valueName(rc)}`, s: `Takes ${rareAmount(rc.rare)}. ${SPECIAL[rc.special]}. Tick it to keep the Rare Candy for now.`, b: '<a class="btn sm" href="#build/now">Look</a>' });
-  for (const [x, slot, n] of [[S.report.fastTM.find(x => x.mine), 0, "Elite Fast TM"], [S.report.chargedTM.find(x => x.mine), 1, "Elite Charged TM"]]) if (x) { const v = V.get(x.id); add("Build", { key: `tm:${slot}:${x.id}:${wk}`, skip: true, pic: pic(v.species, v), t: `Use your ${n} on ${nm(v)} CP ${n0(v.cp)}`, s: `Learn ${mv(x.move)}: ${x.from}% to ${x.to}% for ${x.use}. Tick it to keep the TM for now.`, b: `<button class="btn sm" data-act="tm" data-id="${v.id}" data-move="${x.move}" data-slot="${slot}">Use it</button>` }); }
+  for (const [x, slot, n] of [[S.report.fastTM.find(x => x.mine), 0, "Elite Fast TM"], [S.report.chargedTM.find(x => x.mine), 1, "Elite Charged TM"]]) if (x) { const v = V.get(x.id); add("Build", { key: `tm:${slot}:${x.id}:${wk}`, skip: true, pic: pic(v.species, v), t: `Use your ${n} on ${nm(v)} CP ${n0(v.cp)}`, s: `Learn ${mv(x.move)}: ${x.from}% to ${x.to}% for ${x.use}${tmNow(x)}. Tick it to keep the TM for now.`, b: `<button class="btn sm" data-act="tm" data-id="${v.id}" data-move="${x.move}" data-slot="${slot}">Use it</button>` }); }
 
-  const sl = spares(), pink = S.report.views.filter(v => v.status === "evolved"), fresh = a.filter(v => v.new), bad = a.filter(v => v.bad);
-  if (sl.length) add("Tidy up", { pic: BALL, t: `Transfer ${sl.length > 12 ? "a group of " : ""}spares`, s: `${plural(sl.length, "spare")} left. The search text finds them in the game.`, b: '<button class="btn sm" data-act="todospares">Show the next group</button>' });
+  const sl = spares(), twice = sl.length && transferDay(), early = twice && new Date(twice.e.start) > now(), pink = S.report.views.filter(v => v.status === "evolved"), fresh = a.filter(v => v.new), bad = a.filter(v => v.bad);
+  // Before a day that pays double for transfers there is nothing to do yet: it is shown, but does not count as open.
+  if (sl.length) add("Tidy up", { pic: BALL, later: early, t: early ? `Keep your ${plural(sl.length, "spare")} until ${when(twice.e.start)}, ${hour(twice.e.start)}` : `Transfer ${sl.length > 12 ? "a group of " : ""}spares`, s: early ? `Transfers give double candy then, until ${hour(twice.e.end)}. Storage full? Do a group now.` : `${twice ? `Double candy until ${hour(twice.e.end)}. ` : ""}${plural(sl.length, "spare")} left. The search text finds them in the game.`, b: '<button class="btn sm" data-act="todospares">Show the next group</button>' });
   if (pink.length) add("Tidy up", { pic: BALL, t: `Clear ${plural(pink.length, "evolved leftover")}`, s: "They are on your list as what they became.", b: '<a class="btn sm" href="#clean/evolved">Look and clear</a>' });
   if (fresh.length) add("Tidy up", { pic: BALL, t: `Go through ${plural(fresh.length, "new catch", "new catches")}`, s: "See what each one is good for.", b: '<a class="btn sm" href="#list/new">Show them</a>' });
 
@@ -322,34 +362,40 @@ function todoList() {
   if (fam.length) add("Keep it accurate", { pic: BALL, t: `Enter candy for ${fam.map(famName).join(", ")}`, s: "The plan needs these next. Type them in, or take a screenshot of each one's page.", b: '<a class="btn sm" href="#build/now">Type them</a>' });
   add("Keep it accurate", { key: "dust:" + wk, pic: BALL, t: `Is your stardust still about ${n0(item("stardust") || 0)}?`, s: "Tick it if so. Otherwise change it, and the plan follows.", b: '<button class="btn sm" data-act="dustbox">Change</button>' });
   const x = S.trainer.xp?.at(-1); if (x && daysTo(x.day) <= -7) add("Keep it accurate", { key: "xp:" + wk, pic: BALL, t: "Enter your XP again", s: "It works out when you reach the next trainer level.", b: '<a class="btn sm" href="#me/level">Enter it</a>' });
-  if (bad.length) add("Keep it accurate", { pic: BALL, t: `Fix ${plural(bad.length, "row")} with a wrong number`, s: "Their CP does not fit their IVs, so their advice cannot be trusted.", b: '<a class="btn sm" href="#settings/rows">Show them</a>' });
+  if (bad.length) add("Keep it accurate", { pic: BALL, t: `Fix ${plural(bad.length, "row")} with a wrong number`, s: "Their CP does not fit their IVs, so their advice cannot be trusted.", b: `<a class="btn sm" href="${badRows()}">Show them</a>` });
   for (const x of l) x.done = !!(x.key && S.done?.[x.key]);
   return l;
 }
+const todoOpen = l => l.filter(x => !x.done && !x.later);
 const BALL = '<img src="ball.svg" alt="" width="48" height="48">';
 function todoLine() {
-  const n = todoList().filter(x => !x.done).length;
+  const n = todoOpen(todoList()).length;
   return n ? `<div class="line">${BALL}<div class="grow"><b>This week's list has ${plural(n, "thing")} left</b><div class="small muted">What to play, build and tidy up, in one place.</div></div><a class="btn sm main" href="#todo">Open the list</a></div>` : "";
 }
 function todoPage() {
-  const l = todoList(), left = l.filter(x => !x.done).length, gone = S.report.views.filter(v => v.status === "gone" && v.goneAt >= monday()).length;
+  const l = todoList(), left = todoOpen(l).length, gone = S.report.views.filter(v => v.status === "gone" && v.goneAt >= monday()).length;
   const row = x => `<div class="line todo ${x.done ? "done" : ""}">${x.key ? `<label class="tick"><input type="checkbox" data-todo="${esc(x.key)}" aria-label="Done: ${esc(x.t)}" ${x.done ? "checked" : ""}></label>` : '<span class="tick"></span>'}${x.pic}<div class="grow"><b>${esc(x.t)}</b><div class="small muted">${esc(x.s)}</div></div>${x.b || ""}</div>`;
-  main.innerHTML = head("This week", `${left ? `${plural(left, "thing")} left.` : "All done. Enjoy the game!"}${gone ? ` You have cleared ${plural(gone, "Pokémon", "Pokémon")} since Monday.` : ""} The list renews itself as things change.`, remote ? "" : '<button class="btn" data-act="printtodo">Print the list</button>') +
-    ["Play", "Build", "Tidy up", "Keep it accurate"].map(g => { const x = l.filter(y => y.group === g).sort((a, b) => a.done - b.done); return x.length ? `<section><h2>${g}</h2><div class="panel">${x.map(row).join("")}</div></section>` : ""; }).join("");
+  main.innerHTML = head("This week", `${left ? `${plural(left, "thing")} left.` : "All done. Enjoy the game!"}${gone ? ` You have cleared ${plural(gone, "Pokémon", "Pokémon")} since Monday.` : ""} The list renews itself as things change.`, remote ? "" : '<button class="btn" data-act="printtodo">Print the list</button>') + askCard() +
+    ["Play", "Build", "Tidy up", "Keep it accurate"].map(g => { const x = l.filter(y => y.group === g).sort((a, b) => (a.done || !!a.later) - (b.done || !!b.later)); return x.length ? `<section><h2>${g}</h2><div class="panel">${x.map(row).join("")}</div></section>` : ""; }).join("");
 }
 async function printTodo() {
-  const l = todoList().filter(x => !x.done), el = printBox();
+  const l = todoOpen(todoList()), el = printBox();
   el.innerHTML = `<h1>Pokémon GO, week of ${when(monday() + "T00:00")}</h1>${["Play", "Build", "Tidy up", "Keep it accurate"].map(g => { const x = l.filter(y => y.group === g); return x.length ? `<h2>${g}</h2><table><tbody>${x.map(y => `<tr><td style="width:20pt"><span class="box"></span></td><td style="width:40pt">${y.pic}</td><td><b>${esc(y.t)}</b><br>${esc(y.s)}</td></tr>`).join("")}</tbody></table>` : ""; }).join("")}`;
   await printNow(el);
 }
 async function nextSpares() {
-  const [b] = await api("search", { ids: spares().map(v => v.id) }); if (!b) return toast("No spares left");
+  const { go, last } = spareSets(), out = leftOut().length, note = out ? `<p class="small muted" style="margin-top:.6rem">${plural(out, "spare")} without a tick on Clean up ${out === 1 ? "is" : "are"} left out.</p>` : "";
+  if (!go.length && last.length) {
+    modal.innerHTML = `<h2>Worth more than a transfer</h2>${lastLines(last, await searchFor(last))}${note}<div class="row" style="margin-top:1rem"><button class="btn" data-act="closemodal">Close</button></div>`;
+    return modal.showModal();
+  }
+  const [b] = await searchFor(go); if (!b) return toast(out ? "The ones left have no tick on Clean up" : "No spares left");
   ui.batches = [b];
-  modal.innerHTML = `<h2>Transfer these ${b.ids.length}</h2><p class="muted" style="margin:.4rem 0 1rem">Type this into the search box of your Pokémon storage. Check that the game shows the ones below, transfer them there, then press Done.</p><div class="row" style="flex-wrap:nowrap"><div class="code" style="flex:1">${esc(b.text)}</div><button class="btn sm" data-copy="${esc(b.text)}">Copy</button></div><div class="chips" style="margin-top:.8rem">${b.ids.map(i => V.get(i)).filter(Boolean).map(v => `<span class="tag">${esc(nm(v))} CP ${n0(v.cp)}</span>`).join("")}</div>${b.extra?.length ? `<p class="warn small" style="margin-top:.6rem">Careful: this search also shows ${b.extra.map(id => V.get(id)).filter(Boolean).map(v => `${esc(v.name)} CP ${v.cp} (${v.a}/${v.d}/${v.s})`).join(", ")}, which you are keeping.</p>` : ""}<div class="row" style="margin-top:1rem">${remote ? "" : '<button class="btn main" data-act="sparesdone">Done, I transferred these</button>'}<button class="btn" data-act="closemodal">Close</button></div>${remote ? '<p class="small muted" style="margin-top:.6rem">Mark them done on the computer afterwards.</p>' : ""}`;
-  modal.showModal();
+  modal.innerHTML = `<h2>Transfer these ${b.ids.length}</h2><p class="muted" style="margin:.4rem 0 1rem">Type this into the search box of your Pokémon storage. Check that the game shows the ones below, and transfer them there. ${looking() ? "Mark them done on the computer afterwards." : "Then press Done."}</p><div class="row" style="flex-wrap:nowrap"><div class="code" style="flex:1">${esc(b.text)}</div><button class="btn sm" data-copy="${esc(b.text)}">Copy</button></div><div class="chips" style="margin-top:.8rem">${b.ids.map(i => V.get(i)).filter(Boolean).map(v => `<span class="tag">${esc(nm(v))} CP ${n0(v.cp)}</span>`).join("")}</div>${groupNotes(b)}${note}<p class="small muted" style="margin-top:.6rem" data-easier></p><div class="row" style="margin-top:1rem">${looking() ? "" : '<button class="btn main" data-act="sparesdone">Done, I transferred these</button>'}<button class="btn" data-act="closemodal">Close</button></div>`;
+  modal.showModal(); phoneHint();
 }
 function dustBox() {
-  modal.innerHTML = `<form id="dustform"><h2>Your stardust</h2><label class="f" style="margin:1rem 0">Stardust<input type="number" inputmode="numeric" name="n" min="0" max="999999999" required value="${item("stardust") || 0}"></label><div class="row"><button class="btn main">Save</button><button type="button" class="btn" data-act="closemodal">Cancel</button></div></form>`;
+  modal.innerHTML = `<form id="dustform"><h2>Your stardust</h2><label class="f" style="margin:1rem 0">Stardust<input type="number" inputmode="numeric" name="n" min="0" max="999999999" required value="${item("stardust") || 0}">${bigNote(item("stardust"))}</label><div class="row"><button class="btn main">Save</button><button type="button" class="btn" data-act="closemodal">Cancel</button></div></form>`;
   modal.showModal();
 }
 async function dustSave(f) {
@@ -358,6 +404,10 @@ async function dustSave(f) {
 }
 
 /* ---------- quick find ---------- */
+function findClear() { $("#find").value = ""; $("#findout").innerHTML = ""; }
+document.addEventListener("keydown", e => { if (e.key === "Escape" && e.target.closest?.("#findform")) findClear(); });
+document.addEventListener("click", e => { if (!e.target.closest("#findform")) $("#findout").innerHTML = ""; });
+document.addEventListener("focusin", e => { if (e.target.id === "find" && !$("#findout").innerHTML) findRun(); });
 function findRun(go) {
   const q = $("#find").value.trim().toLowerCase(), ws = q.split(/\s+/), out = $("#findout");
   if (q.length < 2) { out.innerHTML = ""; return; }

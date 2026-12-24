@@ -2,7 +2,7 @@
 /* Battle simulator: raids, Team Rocket, and one against one, with a replay. */
 const LATE = {}; // actions of the pages that load before app.js
 const fight = { tab: "raid", raid: { trainers: 1, dodge: false, built: false, mega: false, team: [], fast: "", charged: "" }, rocket: { lineup: "", foes: ["", "", ""], team: [], swap: false }, duel: { a: "", b: "", shields: 1 }, n: 0 };
-const secs = s => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
+const secs = s => { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const mineList = () => `<datalist id="dl-fight">${active().filter(v => v.fast).sort((a, b) => a.name.localeCompare(b.name) || b.cp - a.cp).map(v => `<option value="${esc(monText(v))}">`).join("")}</datalist>`;
 function battlePage() {
   const t = ui.sim || "raid";
@@ -23,10 +23,10 @@ const chance = w => w >= 95 ? ["build", "You should win this"] : w >= 70 ? ["bui
 /* raid */
 function raidForm() {
   const q = fight.raid;
-  if (!ui.boss) { const i = Math.max(0, S.bosses.findIndex(b => /^5/.test(b.tier) && !b.shadow)); if (S.bosses[i]) ui.boss = { ...S.bosses[i], i }; }
+  if (!ui.boss || ui.boss.tier === "Super Mega") { const i = Math.max(0, S.bosses.findIndex(b => /^5/.test(b.tier) && !b.shadow)); if (S.bosses[i]) ui.boss = { ...S.bosses[i], i }; }
   const b = ui.boss; if (!b) return $("#simform").innerHTML = empty("No raid bosses are listed right now.");
   const s = sp(b.species), ck = (k, t) => `<label class="c"><input type="checkbox" data-sim="${k}" ${q[k] ? "checked" : ""}> ${t}</label>`, plain = l => l.filter(m => !s.e?.includes(m)).map(m => [m, mv(m)]);
-  $("#simform").innerHTML = `<div class="panel"><div class="grid simgrid"><label class="f">Boss<select id="simboss">${b.i < 0 || b.i === undefined ? `<option value="" selected>${b.shadow ? "Shadow " : ""}${esc(s.n)}</option>` : ""}${S.bosses.map((x, i) => `<option value="${i}" ${i === b.i ? "selected" : ""}>${esc(x.name)} · ${esc(x.tier)}</option>`).join("")}</select></label>
+  $("#simform").innerHTML = `<div class="panel"><div class="grid simgrid"><label class="f">Boss<select id="simboss">${bossAt(bossKey(b)) < 0 ? `<option value="" selected>${b.shadow ? "Shadow " : ""}${esc(s.n)}</option>` : ""}${S.bosses.map((x, i) => x.tier === "Super Mega" ? "" : `<option value="${esc(bossKey(x))}" ${bossKey(x) === bossKey(b) ? "selected" : ""}>${esc(x.name)} · ${esc(x.tier)}</option>`).join("")}</select></label>
     <label class="f">Or any other<input type="text" id="simany" list="dl-species" autocomplete="off" placeholder="Type a name"></label>
     <label class="f">Trainers<input type="number" inputmode="numeric" data-sim="trainers" min="1" max="20" value="${q.trainers}"></label>
     <label class="f">Weather<select id="simsky">${simPick(WEATHER.map(w => [w, cap(w)]), ui.weather, "Any weather")}</select></label>
@@ -37,8 +37,11 @@ function raidForm() {
     <div class="panel" style="margin-top:1rem"><div class="row between"><h2>Your team</h2><button class="btn sm" data-act="simbest">Pick my best six</button></div><div id="simteam"></div></div>${mineList()}`;
   raidFightRun();
 }
+// One that he let go in the meantime no longer fights.
+const onTeam = id => V.get(id) && !V.get(id).status;
 function raidFightRun() {
-  const b = ui.boss, q = fight.raid;
+  const b = ui.boss, q = fight.raid; if (!b) { q.fast = q.charged = ""; return raidForm(); }
+  q.team = q.team.filter(onTeam);
   $("#simteam").innerHTML = slots(6, q.team);
   return simRun({ kind: "raid", raid: { ...q, boss: b.species, tier: b.tier, shadow: !!b.shadow, weather: ui.weather, friend: ui.friend, double: ui.dbl } }, r => {
     q.team = r.team.map(t => t.id); $("#simteam").innerHTML = slots(6, q.team);
@@ -56,8 +59,9 @@ function raidFightRun() {
 function rocketForm() {
   const q = fight.rocket, l = S.report.rocket; if (!l.length) return $("#simform").innerHTML = empty("No lineups are known right now.");
   const x = l.find(x => x.lineup.name === q.lineup) || l[0]; q.lineup = x.lineup.name;
+  q.team = q.team.filter(onTeam);
   if (!q.team.length) q.team = (x.team || []).map(p => p.id);
-  $("#simform").innerHTML = `<div class="panel"><div class="grid simgrid"><label class="f">Opponent<select id="simlineup">${l.map(y => `<option ${y === x ? "selected" : ""}>${esc(y.lineup.name)}</option>`).join("")}</select></label>${x.lineup.slots.map((s, i) => `<label class="f">Their ${["first", "second", "third"][i]}<select data-foe="${i}">${s.length > 1 ? simPick(s.map(m => [m.species, m.name]), q.foes[i], "Not sure") : `<option value="">${esc(s[0]?.name || "")}</option>`}</select></label>`).join("")}</div>
+  $("#simform").innerHTML = `<div class="panel"><div class="grid simgrid"><label class="f">Opponent<select id="simlineup">${l.map(y => `<option ${y === x ? "selected" : ""}>${esc(y.lineup.name)}</option>`).join("")}</select></label>${x.lineup.slots.map(s => s || []).map((s, i) => `<label class="f">Their ${["first", "second", "third"][i]}<select data-foe="${i}">${s.length > 1 ? simPick(s.map(m => [m.species, m.name]), q.foes[i], "Not sure") : `<option value="">${esc(s[0]?.name || "")}</option>`}</select></label>`).join("")}</div>
     <label class="c" style="margin-top:1rem"><input type="checkbox" data-rocket="swap" ${q.swap ? "checked" : ""}> I change Pokémon right at the start, so theirs stands still for a moment</label></div>
     <div class="panel" style="margin-top:1rem"><div class="row between"><h2>Your three, in order</h2><button class="btn sm" data-act="simbest">Suggest a team</button></div><div id="simteam">${slots(3, q.team)}</div></div>${mineList()}`;
   rocketFightRun();
@@ -84,7 +88,7 @@ async function duelForm() {
   const o = teamOptions(), all = Object.values(D.species).filter(s => s.r).map(s => `<option value="${esc(s.n)}">`).join("");
   if (!q.a && e[0]) q.a = [...o.values()][0].text;
   if (!q.b) q.b = "Azumarill";
-  $("#simform").innerHTML = `<div class="panel"><div class="grid simgrid"><label class="f">League<select data-ui="league">${[...Object.keys(S.report.leagues).map(k => [k, LEAGUE[k]]), ...(S.cups || []).map(c => [c.key, c.title])].map(([k, n]) => `<option value="${k}" ${String(k) === String(lg) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+  $("#simform").innerHTML = `<div class="panel"><div class="grid simgrid"><label class="f">League<select data-ui="league">${[...Object.keys(S.report.leagues).map(k => [k, LEAGUE[k]]), ...realCups().map(c => [c.key, c.title])].map(([k, n]) => `<option value="${esc(k)}" ${String(k) === String(lg) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
     <label class="f">Yours<input type="text" list="dl-duela" data-duel="a" autocomplete="off" value="${esc(q.a)}"></label><label class="f">Against<input type="text" list="dl-duelb" data-duel="b" autocomplete="off" value="${esc(q.b)}"></label>
     <label class="f">Shields each, in the replay<select data-duel="shields">${[0, 1, 2].map(n => `<option ${n === q.shields ? "selected" : ""}>${n}</option>`).join("")}</select></label></div></div>
     <datalist id="dl-duela">${[...o.values()].map(x => `<option value="${esc(x.text)}">`).join("")}${all}</datalist><datalist id="dl-duelb">${all}</datalist>`;
@@ -150,8 +154,8 @@ document.addEventListener("input", e => { if (e.target.id === "rseek") { clearIn
 document.addEventListener("change", e => {
   const t = e.target, d = t.dataset, R = fight.raid, K = fight.rocket, newBoss = b => { ui.boss = b; R.team = []; R.fast = R.charged = ""; raidForm(); };
   if (t.id === "rspeed") replay.speed = +t.value;
-  else if (t.id === "simboss") { if (t.value !== "") newBoss({ ...S.bosses[t.value], i: +t.value }); }
-  else if (t.id === "simany") { const id = byName.get(t.value.trim().toLowerCase()); if (id) newBoss({ species: id, tier: sp(id).m ? "Mega" : "5-Star", i: -1 }); else toast("Pick one from the suggestions"); }
+  else if (t.id === "simboss") { const i = bossAt(t.value); if (i >= 0) newBoss({ ...S.bosses[i], i }); else if (t.value) { toast("That one is no longer in raids"); newBoss(null); } }
+  else if (t.id === "simany") { const id = byName.get(t.value.trim().toLowerCase()); if (!id) toast("Pick one from the suggestions"); else { const b = raidOf(id); b.tier === "Super Mega" ? toast(`This cannot be simulated. ${S.superMega}`) : newBoss(b); } }
   else if (t.id === "simsky") { ui.weather = t.value; ui.skytouched = true; run(raidFightRun); }
   else if (t.id === "simfriend") { ui.friend = +t.value; localStorage.friend = ui.friend; run(raidFightRun); }
   else if (d.sim) { R[d.sim] = t.type === "checkbox" ? t.checked : d.sim === "trainers" ? (t.value = Math.max(1, Math.min(20, Math.round(+t.value || 1))), +t.value) : t.value; if (d.sim === "mega" || d.sim === "built") R.team = []; run(raidFightRun); }

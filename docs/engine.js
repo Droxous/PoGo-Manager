@@ -3,7 +3,7 @@
    counts as saved only when the database says so: until then the program is told to wait. */
 const Files = (() => {
   const dirs = new Set(["/"]), files = new Map(), open = new Map(), dirty = new Set();
-  let db, next = 10, waiting = [], busy = false;
+  let db, next = 10, waiting = [], busy = false, lost = false; // lost: the browser has closed the database, and only a new start gets it back
   const now = () => Date.now();
   const err = code => Object.assign(new Error(code), { code });
   const clean = p => { const out = []; for (const s of String(p).split("/")) if (s === "..") out.pop(); else if (s && s !== ".") out.push(s); return "/" + out.join("/"); };
@@ -16,7 +16,8 @@ const Files = (() => {
     const r = indexedDB.open(name, 1);
     r.onupgradeneeded = () => r.result.createObjectStore("files");
     db = await ask(r);
-    db.onversionchange = () => db.close();
+    db.onversionchange = () => { lost = true; db.close(); };
+    db.onclose = () => { lost = true; };
     const t = db.transaction("files").objectStore("files"), [keys, vals] = await Promise.all([ask(t.getAllKeys()), ask(t.getAll())]);
     keys.forEach((k, i) => { files.set(k, { b: vals[i].b, n: vals[i].b.length, at: vals[i].at }); addDirs(parent(k)); });
   }
@@ -33,14 +34,25 @@ const Files = (() => {
     dirty.clear();
     busy = true;
     if (!paths.length) return done();
+    if (lost) { paths.forEach(p => dirty.add(p)); return done(err("EIO")); }
     let t;
     try {
       t = db.transaction("files", "readwrite", { durability: "strict" });
       const s = t.objectStore("files");
       for (const p of paths) { const f = files.get(p); if (f) s.put({ b: f.b.slice(0, f.n), at: f.at }, p); else s.delete(p); }
-    } catch (e) { paths.forEach(p => dirty.add(p)); return done(e); }
+    } catch (e) { lost = true; paths.forEach(p => dirty.add(p)); return done(e); }
     t.oncomplete = () => done();
-    t.onabort = () => { paths.forEach(p => dirty.add(p)); done(t.error || err("EIO")); };
+    t.onabort = () => { lost ||= gone(t.error); paths.forEach(p => dirty.add(p)); done(t.error || err("EIO")); };
+  }
+  const gone = e => ["InvalidStateError", "UnknownError"].includes(e?.name);
+  // check writes something and takes it away again, to see whether the database still does its work.
+  function check() {
+    return new Promise(ok => {
+      if (lost) return ok(false);
+      let t;
+      try { t = db.transaction("files", "readwrite", { durability: "strict" }); const s = t.objectStore("files"); s.put({ b: new Uint8Array(1), at: 0 }, "/check"); s.delete("/check"); } catch { lost = true; return ok(false); }
+      t.oncomplete = () => ok(true); t.onabort = () => { lost ||= gone(t.error); ok(!lost); }; // no room left is not cured by a new start
+    });
   }
   const saved = cb => flush().then(() => cb(null), e => { console.warn("not saved:", e); cb(err("EIO")); });
 
@@ -119,7 +131,7 @@ const Files = (() => {
     utimes(p, a, m, cb) { answer(cb, () => { const f = files.get(clean(p)); if (f) f.at = m * 1000; }); },
     link(a, b, cb) { cb(err("ENOSYS")); }, symlink(a, b, cb) { cb(err("ENOSYS")); }, readlink(p, cb) { cb(err("EINVAL")); },
   };
-  return { fs, load, flush, pending: () => dirty.size > 0 };
+  return { fs, load, flush, check, lost: () => lost, pending: () => dirty.size > 0 };
 })();
 
 "use strict";
@@ -150,12 +162,13 @@ async function start(packed) {
 }
 onmessage = async e => {
   const m = e.data;
+  if (m.check) return postMessage({ id: m.id, ok: await Files.check() });
   if (m.start) { try { await start(m.start); } catch (x) { console.error(x); pogoFailed(x.message || String(x)); } return; }
   try {
     await running;
     const r = await pogoAsk(m.method, m.path, m.body && new Uint8Array(m.body), m.type || "");
     if (Files.pending()) await Files.flush().catch(x => console.warn("not saved:", x));
-    postMessage({ id: m.id, status: r.status, head: r.head, body: r.body.buffer }, [r.body.buffer]);
+    postMessage({ id: m.id, status: r.status, head: r.head, body: r.body.buffer, lost: Files.lost() }, [r.body.buffer]);
   } catch (x) { postMessage({ id: m.id, error: x.message || String(x) }); }
 };
 

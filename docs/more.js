@@ -5,6 +5,8 @@
 const famName = f => { const m = /^FAMILY_(.+)$/.exec(f); if (m) return m[1].split("_").map(w => w[0] + w.slice(1).toLowerCase()).join(" "); return Object.values(D.species).find(s => s.y === f && !s.m)?.n || f; };
 const famPic = f => { const k = f.replace(/^FAMILY_/, "").toLowerCase(); return D.species[k] ? k : Object.keys(D.species).find(i => D.species[i].y === f) || ""; };
 const item = n => S.account.find(k => k.name.trim().toLowerCase() === n)?.value;
+// A number box shows no commas, so a long number is written next to it as the game writes it.
+const bigText = n => n >= 1e4 ? `= ${n0(n)}` : "", bigNote = n => `<span class="small muted" data-big>${bigText(+n)}</span>`;
 const now = () => new Date(Date.now() + ui.skew);
 const onNow = e => new Date(e.start) <= now() && now() < new Date(e.end);
 const onToday = e => { const d = now(), a = new Date(d.getFullYear(), d.getMonth(), d.getDate()), b = +a + 864e5; return new Date(e.start) < b && new Date(e.end) > d; };
@@ -27,23 +29,32 @@ async function findInGame(ids) {
 const findBtn = ids => `<button class="btn sm" data-find="${ids.join(",")}">Copy search text</button>`;
 
 /* ---------- today ---------- */
+// What starts and ends today: this is what he opens the program for on such a day.
+const bigDay = () => S.report.community.some(c => c.species && onToday(c)) || (S.calendar || []).some(e => ["raid-hour", "raid-day", "pokemon-spotlight-hour"].includes(e.kind) && (e.species?.length || superMega(e)) && onToday(e));
 function today() {
-  const l = [todoLine(), weatherLine()].filter(Boolean), add = (icon, t, s, b = "") => l.push(`<div class="line">${icon}<div class="grow"><b>${t}</b><div class="small muted">${s}</div></div>${b}</div>`);
+  const l = [], add = (icon, t, s, b = "") => l.push(`<div class="line">${icon}<div class="grow"><b>${t}</b><div class="small muted">${s}</div></div>${b}</div>`);
   const ball = '<img src="ball.svg" alt="" width="40" height="40">';
   const cd = S.report.community.find(c => c.species);
   if (cd) {
     const n = days(cd.start);
-    if (onToday(cd)) add(pic(cd.species[0]), `${esc(cd.name)} is today`, `Evolve before ${hour(cd.end)}. Enter each catch and see at once whether it beats the ones you planned.`, '<a class="btn sm main" href="#cd/live">Open live mode</a>');
+    if (onToday(cd)) add(pic(cd.species[0]), `${esc(cd.name)} is ${cd.on ? "on now" : "today"}`, `Evolve ${cd.on ? "" : `after ${hour(cd.start)} and `}before ${hour(cd.end)}. Enter each catch and see at once whether it beats the ones you planned. ${esc(evHelp(cd))}`, '<a class="btn sm main" href="#cd/live">Open live mode</a>');
     else if (n <= 7) { const c = cd.picks.reduce((a, p) => a + p.candy, 0), h = S.candy?.[sp(cd.species[0]).y]; add(pic(cd.species[0]), `${esc(cd.name)} is ${inDays(n).toLowerCase()}`, c ? `The plan needs ${n0(c)} candy${h ? `, and you have ${n0(h.n)}` : ""}.` : "Catch some on the day and evolve the best ones.", '<a class="btn sm" href="#cd">See the plan</a>'); }
   }
-  for (const e of (S.calendar || []).filter(e => ["raid-hour", "raid-day", "max-mondays", "max-battles", "pokemon-spotlight-hour"].includes(e.kind) && e.species?.length && onToday(e)).slice(0, 3)) add(pic(e.species[0]), esc(e.name), `Today, ${hour(e.start)} to ${hour(e.end)}`, /raid/.test(e.kind) ? `<button class="btn sm" data-next="${e.species[0]}">See my team</button>` : "");
+  for (const e of (S.calendar || []).filter(e => ["raid-hour", "raid-day", "max-mondays", "max-battles", "pokemon-spotlight-hour"].includes(e.kind) && (e.species?.length || superMega(e)) && onToday(e)).slice(0, 3)) { const [s] = /raid/.test(e.kind) ? usefulFirst(e) : e.species; add(s ? pic(s) : ball, esc(e.name), `Today, ${hour(e.start)} to ${hour(e.end)}. ${esc([/spotlight/.test(e.kind) && e.bonuses?.length ? e.bonuses.join(", ") + "." : "", evHelp(e)].filter(Boolean).join(" "))}`, s && /raid/.test(e.kind) ? nextBtn(s, e, "See my team") : ""); }
+  l.push(...[todoLine(), weatherLine()].filter(Boolean));
+  for (const e of (S.calendar || []).filter(e => e.kind === "timed-research" && e.note && new Date(e.end) > now() && days(e.start) <= 1 && !/ticket|US\$|purchase/i.test(e.note))) {
+    const xp = xpSentence(e), n = days(e.start), gift = e.note.match(/Rewards: .+?\.(?= |$)/)?.[0];
+    if (xp && n < 1) add(BALL, esc(e.name), `${esc(xp)} Until ${when(e.end)}.`, '<a class="btn sm" href="#events">Details</a>');
+    else if (gift && /\blog in\b/i.test(e.note)) add(BALL, esc(e.name), `${n < 0 ? "If you have it, finish" : `Open Pokémon GO ${n ? "tomorrow" : "today"} to get it. Finish`} it and claim the rewards by ${when(e.end)}, ${hour(e.end)}. ${esc(gift)}`, '<a class="btn sm" href="#events">Details</a>');
+  }
+  for (const e of (S.calendar || []).filter(e => e.spots && onToday(e))) { const x = spotLines(e).slice(0, 2).filter(t => !/^In /.test(t)); if (x.length) add(BALL, esc(e.name), x.join("<br>"), '<a class="btn sm" href="#events">Details</a>'); }
   const can = canDo(S.report.can), rare = rareWorth();
   if (can.length) { const p = can[0], v = V.get(p.id); add(pic(p.role.form, v), `${plural(can.length, "step")} you can do now`, `With their own candy and your stardust. Best one first: ${esc(valueName(p))}. ${esc(p.gain)}`, '<a class="btn sm main" href="#build/now">Show them</a>'); }
   if (rare.length) { const p = rare[0], v = V.get(p.id); add(pic(p.role.form, v), "Worth your Rare Candy", `${esc(valueName(p))} takes ${rareAmount(p.rare)}. ${SPECIAL[p.special]}.${rare.length > 1 ? ` ${n0(rare.length - 1)} more like this.` : ""}`, '<a class="btn sm" href="#build/now">Show them</a>'); }
   const known = Object.keys(S.candy || {}).length;
   if (known < 5) add(ball, "Tell the plan how much candy you have", "Then it can say what you can do today and how much is missing for the rest.", '<a class="btn sm" href="#build/candy">Enter candy</a>');
   const w = S.report.wishes.find(w => w.where?.[0] === "In raids now" && w.gain >= 8);
-  if (w) add(pic(w.species, w), `${w.shadow ? "Shadow " : ""}${esc(sp(w.species).n)} is in raids now`, `You have none, and it would be a strong ${esc(w.uses[0].type)} attacker for you.`, '<a class="btn sm" href="#wish">Wish list</a>');
+  if (w) add(pic(w.species, w), `${w.shadow ? "Shadow " : ""}${esc(sp(w.species).n)} is in raids now`, `You have none, and it would ${esc(wishRole(w.uses[0]))}.`, '<a class="btn sm" href="#wish">Wish list</a>');
   const h = S.history || [], a = h[0], b = h[h.length - 1];
   return `<section><h2>Today</h2><div class="panel">${l.join("") || '<p class="muted">Nothing special today.</p>'}</div>${h.length > 1 && a.power !== b.power ? `<p class="small muted" style="margin-top:.6rem">Raid strength ${b.power}, ${b.power > a.power ? "up" : "down"} ${Math.abs(b.power - a.power).toFixed(1)} since ${when(a.day + "T00:00")}. 100 would mean six of the best attackers of every type. <a href="#me/progress">See your progress</a></p>` : ""}</section>`;
 }
@@ -51,17 +62,20 @@ function today() {
 /* ---------- community day, live ---------- */
 let liveTick;
 const span = ms => { const s = Math.max(0, Math.floor(ms / 1000)), d = Math.floor(s / 86400), p = x => String(x).padStart(2, "0"); return (d ? d + (d === 1 ? " day " : " days ") : "") + `${Math.floor(s % 86400 / 3600)}:${p(Math.floor(s % 3600 / 60))}:${p(s % 60)}`; };
+// The Community Days to choose from in live mode, and the chosen one. On the day itself there is only that one.
+const liveDay = () => { const all = S.report.community.filter(c => c.species), day = all.filter(onToday), l = day.length ? day : all; return [l, l[ui.liveEv] || l[0]]; };
 function live() {
-  const cds = S.report.community.filter(c => c.species), c = cds[ui.liveEv] || cds[0];
+  const [cds, c] = liveDay();
   if (!c) { main.innerHTML = head("Live mode", "", '<a class="btn" href="#cd">Back to the plan</a>') + empty("No Community Day with a known Pokémon is in the calendar yet."); return; }
   const base = c.species.filter(s => !D.species[s]?.m), first = base[0], fam = [...new Set([...base, ...base.flatMap(later)])], L = ui.live;
   const candy = S.candy?.[sp(first).y];
   main.innerHTML = head("Live mode", "Enter each good catch while you play. The answer comes from your whole list and today's plan.", '<a class="btn" href="#cd">Back to the plan</a>') +
     (cds.length > 1 ? tabs("liveEv", cds.map((x, i) => [i, esc(x.name)]), cds.indexOf(c)) : "") +
-    `<div class="panel cd"><div class="cdtop" style="${colours(sp(first).t)}"><div><h2>${esc(c.name)}</h2><p id="countlabel"></p><div class="clock" id="count"></div></div><div class="cdart">${pic(first, { size: "mid" })}</div></div>
+    `<div class="panel cd livecd"><div class="cdtop" style="${colours(sp(first).t)}"><div><h2>${esc(c.name)}</h2><p id="countlabel"></p><div class="clock" id="count"></div></div><div class="cdart">${pic(first, { size: "mid" })}</div></div>
     <form id="live" class="cdbody"><div class="livegrid"><label class="f">Pokémon<select name="species">${fam.map(f => `<option value="${f}" ${L.species === f ? "selected" : ""}>${esc(sp(f).n)}</option>`).join("")}</select></label>${[["cp", "CP", 10, 9999], ["a", "Attack", 0, 15], ["d", "Defense", 0, 15], ["s", "HP", 0, 15]].map(([k, l, a, b]) => `<label class="f">${l}<input type="number" inputmode="numeric" name="${k}" min="${a}" max="${b}" required></label>`).join("")}</div>
-    <div class="row" style="margin-top:.9rem"><label class="c"><input type="checkbox" name="shiny"> Shiny</label><label class="c"><input type="checkbox" name="shadow"> Shadow</label><button class="btn main" style="margin-left:auto">Is it better?</button></div><div id="liveout" style="margin-top:1rem"></div></form></div>
-  <div class="two" style="margin-top:1.2rem"><div class="panel"><h2>Evolve these ${onToday(c) ? "today" : "on the day"}</h2>${c.picks.map(p => { const v = V.get(p.id); return `<div class="line">${pic(v.species, v)}<div class="grow"><button class="link" data-open="${v.id}">${esc(nm(v))} CP ${n0(v.cp)} → ${esc(sp(p.form).n)}</button><div class="small muted">${esc(p.use)}: ${esc(p.why)}. ${p.candy} candy</div></div><button class="btn sm" data-act="evolve" data-id="${v.id}">Evolved it</button></div>`; }).join("") || '<p class="muted">Nothing planned yet. Your first good catch goes here.</p>'}
+    <div class="row" style="margin-top:.9rem"><label class="c"><input type="checkbox" name="shiny"> Shiny</label><label class="c"><input type="checkbox" name="shadow"> Shadow</label><button class="btn main" style="margin-left:auto">Is it better?</button></div><div id="liveout" style="margin-top:1rem"></div>${candyMega(c) ? `<p class="small">${esc(candyMega(c).text)}</p>` : ""}</form></div>
+  <div class="panel" id="livejobs" style="margin-top:1.2rem" hidden></div>
+  ${askCard()}${c.note && !(new Date(c.end) <= now()) ? `<div class="say keep" style="margin-top:1.2rem"><b>Easier on the day</b><p class="small">${esc(c.note)}</p></div>` : ""}<div class="two" style="margin-top:1.2rem"><div class="panel"><h2>Evolve these ${c.on ? "now" : onToday(c) ? `today, after ${hour(c.start)}` : "on the day"}</h2>${c.picks.map(p => { const v = V.get(p.id); return `<div class="line">${pic(v.species, v)}<div class="grow"><button class="link" data-open="${v.id}">${esc(nm(v))} CP ${n0(v.cp)} → ${esc(sp(p.form).n)}</button><div class="small muted">${esc(p.use)}: ${esc(p.why)}. ${p.candy} candy</div></div><button class="btn sm" data-act="evolve" data-id="${v.id}" data-form="${p.form}">Evolved it</button></div>`; }).join("") || `<p class="muted">${c.done?.length ? "You evolved all that were planned. A better catch goes here." : "Nothing planned yet. Your first good catch goes here."}</p>`}
     <div class="row" style="margin-top:.8rem"><span class="small muted">${candy ? `You have ${n0(candy.n)} ${esc(famName(sp(first).y))} candy.` : ""}</span><button class="btn sm" data-candy="${sp(first).y}">Update candy</button></div></div>
   <div class="panel"><h2>Entered so far</h2>${L.log.map(x => `<div class="line">${pic(x.species, x)}<div class="grow"><b>${esc(sp(x.species).n)} CP ${x.cp}</b> <span class="muted small">${x.a}/${x.d}/${x.s}</span><div class="small ${x.good ? "good" : "muted"}">${esc(x.text)}</div></div>${x.added ? '<span class="tag">On your list</span>' : ""}</div>`).join("") || '<p class="muted">Nothing yet.</p>'}</div></div>`;
   const tick = () => {
@@ -71,24 +85,39 @@ function live() {
     $("#count").textContent = span(a > 0 ? a : b);
     $("#count").classList.toggle("soon", a <= 0 && b < 36e5);
   };
-  clearInterval(liveTick); tick(); liveTick = setInterval(tick, 1000);
+  clearInterval(liveTick); tick(); liveTick = setInterval(tick, 1000); run(() => liveJobs(c));
 }
 async function liveCheck(f) {
   const d = new FormData(f), m = { species: d.get("species"), shiny: d.has("shiny"), shadow: d.has("shadow") };
   for (const k of ["cp", "a", "d", "s"]) m[k] = +d.get(k);
   m.typed = sp(m.species).n;
-  const r = await api("check", m), v = r.view, cds = S.report.community.filter(c => c.species), c = cds[ui.liveEv] || cds[0];
+  const r = await api("check", m), v = r.view, [, c] = liveDay();
   const all = r.picks.find(p => p.name === c.name)?.picks || [], p = all.find(p => p.id === v.id);
   if (v.bad) { $("#liveout").innerHTML = `<div class="say wait"><b>That CP is not possible with those IVs.</b> Check the numbers.</div>`; return; }
   // Who had this job before?
   const old = p && c.picks.find(o => o.use === p.use && o.form === p.form), o = old && V.get(old.id);
   const perfect = m.a + m.d + m.s === 45;
-  const good = !!p || perfect || ["build", "evolve"].includes(v.verdict);
+  const good = !!p || perfect || ["build", "evolve", "wait"].includes(v.verdict); // wait: a second one for the same job, to evolve on the day
   const text = p ? `Evolve it into ${sp(p.form).n} for ${p.use}${o ? `, instead of the CP ${o.cp} with ${o.a}/${o.d}/${o.s}` : ""}` : perfect ? "A perfect one. Keep it" : good ? v.head : "The ones you have are better";
   ui.live.species = m.species;
   ui.live.log.unshift({ ...m, good, text });
   ui.live.cur = m;
   $("#liveout").innerHTML = `<div class="say ${good ? "build" : "transfer"}"><h2>${good ? "Yes, keep this one" : m.shiny ? "Keep it for the shiny" : "No need for this one"}</h2><p>${esc(text)}.${p ? ` <span class="muted">${esc(p.why)}</span>` : ""}</p>${good && v.evo ? `<p class="small">Evolve it? <b>${esc(v.evo.head)}</b>${evoIs(v, "yes", "wait", "dex") ? `, into ${evoName(v.evo)}` : ""}.</p>` : ""}<div class="row" style="margin-top:.8rem"><button type="button" class="btn ${good ? "main" : ""}" data-act="liveadd">Add it to my list</button><button type="button" class="btn" data-act="livenext">Next catch</button></div></div>`;
+}
+// Most of a hundred catches are no use. The texts leave them out, by the same rules as the answer above.
+async function liveJobs(c) {
+  const k = liveJobs.want = S.rev + c.name;
+  if (liveJobs.key !== k) { const l = await api("live?name=" + encodeURIComponent(c.name)); if (liveJobs.want !== k) return; liveJobs.list = l; liveJobs.key = k; }
+  const el = $("#livejobs"), rows = []; if (!el || !liveJobs.list.length) return;
+  for (const j of liveJobs.list) { const same = rows.find(r => !j.beat && !r.beat && r.use === j.use && r.text === j.text); if (same) { same.forms.push(j.form); same.hits = Math.min(same.hits, j.hits); } else rows.push({ ...j, forms: [j.form] }); }
+  const say = j => {
+    const look = /&0attack/.test(j.text) ? "attack 5 or less, with defense and HP 11 or more" : "attack, defense and HP of 11 or more";
+    if (j.use === "Raids") return !j.better ? `Yours is ${j.beat}, and nothing is stronger.` : `${j.pair ? `You want a good second one next to your ${j.beat}. It` : `The one to beat is your ${j.beat}. A stronger one`} has attack ${j.attack === 15 ? "15" : j.attack + " or more"}, and ${j.total} or more in all three together.${j.better <= 40 ? ` Only ${n0(j.better)} of the 4,096 possible ones do it.` : ""} One that is nearly as strong is worth it too when its CP is clearly higher than yours, because it takes less to power up.`;
+    if (!j.text) return `Yours has IV rank ${n0(j.rank)} of 4,096. There is hardly a better one.`;
+    return `${j.beat ? `Yours is ${j.beat}, IV rank ${n0(j.rank)} of 4,096.` : "You have no good one yet."} Look for ${look}. ${j.hits > 99 ? "All" : `About ${j.hits} in 100`} of those are ${j.beat ? "better" : "good enough"}.${j.cp ? ` Above CP ${n0(j.cp)} it can be too strong for this league.` : ""}`;
+  };
+  el.innerHTML = `<h2>What to look for</h2><p class="small muted" style="margin:.3rem 0 .6rem;max-width:80ch">Put a text into the search box of your Pokémon storage. It shows only what you caught in the last 24 hours and could use. Enter those above.</p>${rows.map(j => `<div class="line">${pic(j.forms[0])}<div class="grow"><b>${esc(j.use)} as ${j.forms.map(f => esc(sp(f).n)).join(" or ")}</b><div class="small muted">${say(j)}</div>${j.text ? `<div class="code" style="margin-top:.4rem">${esc(j.text)}</div>` : ""}</div>${j.text ? `<button class="btn sm" data-copy="${esc(j.text)}">Copy</button>` : ""}</div>`).join("")}`;
+  el.hidden = false;
 }
 
 /* ---------- candy ---------- */
@@ -100,7 +129,7 @@ function tmText(p) {
   return p.tms.map(t => {
     const have = item(t.item.toLowerCase()), f = t.for && V.get(t.for), name = `<b>${mvName(t.move)}</b>`;
     if (!t.tries) return "";
-    const say = t.elite ? (f ? `needs an ${t.item}. Yours does more for ${esc(f.name)} CP ${n0(f.cp)}, so power it up now and add the move later` : t.none ? `needs an ${t.item}, and you have none. Power it up now and add the move later` : `uses your ${t.item}`)
+    const say = t.elite ? (f ? `needs an ${t.item}. Yours does more for ${esc(f.name)} CP ${n0(f.cp)}, so this one waits for another one or for an event` : t.none ? `needs an ${t.item}, and you have none. It waits for one, or for an event` : `uses your ${t.item}`)
       : `${t.maybe ? "may need " : ""}${t.tries === 1 ? `one ${t.item}` : `about ${t.tries} ${t.item}s`}${have === undefined ? "" : t.none ? ", and you have none" : `, you have ${n0(have)}`}`;
     return `<p class="small ${t.none ? "warn" : "muted"}">${name}: ${say}${evolved && !t.none ? ` · <button class="link small" data-act="tm" data-id="${p.id}" data-move="${t.move}" data-slot="${t.slot}">I taught it</button>` : ""}</p>`;
   }).join("");
@@ -114,14 +143,14 @@ function tmBox(d) {
 const FRIENDS = [["No friends", 0], ["Good Friends", 3], ["Great Friends", 5], ["Ultra Friends", 7], ["Best Friends", 10], ["Forever Friends", 12]];
 const passNow = () => (S.calendar || []).find(e => /^GO Pass/i.test(e.name) && onNow(e));
 function buddyTip(p) {
-  const c = p.now.slice(0, 6).find(x => x.buddy), v = c && V.get(c.id);
+  const c = p.now.filter(x => !V.get(x.id)?.bad).slice(0, 6).find(x => x.buddy), v = c && V.get(c.id);
   return v ? `<p class="small" style="margin-top:.4rem"><b>Make ${esc(v.name)} CP ${n0(v.cp)} your buddy first.</b> A Best Buddy fights one level higher.</p>` : "";
 }
 function candyTab() {
   const need = new Map();
   for (const p of S.report.plan) { const x = need.get(p.family) || { n: 0, xl: 0 }; x.n += p.candy; x.xl += p.xl; need.set(p.family, x); }
   const own = new Map(); for (const v of active()) { const f = sp(v.species).y; if (f) own.set(f, (own.get(f) || 0) + 1); }
-  const q = ui.candyq.toLowerCase(), all = [...new Set([...need.keys(), ...own.keys(), ...Object.keys(S.candy || {})])].map(f => ({ f, name: famName(f), need: need.get(f) })).filter(x => (!q || x.name.toLowerCase().includes(q)) && (!ui.candymega || megaForms(x.f).length));
+  const q = ui.candyq.toLowerCase(), all = [...new Set([...need.keys(), ...own.keys(), ...Object.keys(S.candy || {})])].map(f => ({ f, name: famName(f), need: need.get(f) })).filter(x => !/^dex\d+$/.test(x.name) && (!q || x.name.toLowerCase().includes(q)) && (!ui.candymega || megaForms(x.f).length));
   all.sort((a, b) => !!b.need - !!a.need || (a.need ? [...need.keys()].indexOf(a.f) - [...need.keys()].indexOf(b.f) : a.name.localeCompare(b.name)));
   const row = x => { const c = S.candy?.[x.f]; return `<tr><td><div class="who">${pic(famPic(x.f))}<b>${esc(x.name)}</b></div></td><td><input type="number" inputmode="numeric" min="0" class="cn" data-cn="${x.f}" aria-label="${esc(x.name)} candy" value="${c ? c.n : ""}"></td><td><input type="number" inputmode="numeric" min="0" class="cn" data-cx="${x.f}" aria-label="${esc(x.name)} XL candy" value="${c?.xl || ""}"></td><td>${energyInputs(x.f)}</td><td class="small">${x.need ? `${n0(x.need.n)} candy${x.need.xl ? `, ${n0(x.need.xl)} XL` : ""}` : '<span class="muted">Not in the plan</span>'}</td></tr>`; };
   return `<div class="row between" style="margin-bottom:.9rem"><p class="muted" style="max-width:60ch">Fill in the ones you care about, starting at the top. Those are what the plan needs. You have ${n0(item("rare candy"))} Rare Candy and ${n0(item("rare candy xl"))} Rare Candy XL, which work for any of them but are kept apart in the plan. <a href="#add/shots">Read them from screenshots</a> instead of typing.</p><input type="search" id="candyq" placeholder="Find a Pokémon" aria-label="Find a Pokémon" value="${esc(ui.candyq)}" style="width:14rem"></div>
@@ -134,24 +163,33 @@ function candyBox(f) {
 }
 
 /* ---------- mega ---------- */
+// One caught in a Super Mega Raid has Mega Level 1, so it needs no energy for its first time.
+const bigSoon = m => m.first && !((S.energy?.[m.form] ?? 0) >= m.first) && (S.calendar || []).find(e => superMega(e) && e.species?.includes(m.form) && new Date(e.end) > now());
 function megaTab() {
   const l = S.report.megas.filter(m => !ui.mtypef || m.types.includes(ui.mtypef) || m.uses.some(u => u.type === ui.mtypef));
   $("#raid").innerHTML = `<p class="muted" style="max-width:70ch;margin-bottom:1rem">While your Mega is fighting in a raid, everyone's attacks of the types it boosts do 30% more damage, and all others 10% more. The boost stops when it faints. The first evolution costs the most Mega Energy; after that it is cheap or free.</p>
   <div class="row" style="margin-bottom:1rem"><select data-ui="mtypef" aria-label="Type" style="width:14rem"><option value="">Any type</option>${Object.keys(S.best).map(t => `<option value="${t}" ${t === ui.mtypef ? "selected" : ""}>${cap(t)}</option>`).join("")}</select></div>
   <div class="two">${l.slice(0, 40).map(m => { const v = V.get(m.id); return `<div class="panel"><div class="who">${pic(m.form, { size: "mid", shiny: v.shiny })}<div><h2>${esc(sp(m.form).n)}</h2><button class="link" data-open="${v.id}">Your ${esc(v.name)} CP ${n0(v.cp)}</button><span class="muted small"> ${v.a}/${v.d}/${v.s}</span><div class="row" style="margin-top:.4rem"><span class="small muted">Boosts</span>${m.types.map(type).join("")}</div></div></div>
     <div style="margin-top:.6rem">${m.uses.map(u => `<div class="line"><div class="grow">${type(u.type)}</div><div class="mbar">${meter(u.now, "var(--build)")}<div style="margin-top:3px">${meter(u.pct, "color-mix(in srgb,var(--evolve) 55%,transparent)")}</div></div><span class="small num" style="width:6.5rem">${u.now ? Math.round(u.now) + "% → " : ""}${Math.round(u.pct)}%</span></div>`).join("")}</div>
-    <p class="small muted" style="margin-top:.5rem">${m.evolve ? "Evolve it first. " : ""}${n0(m.first)} ${energyName(m.form)} the first time, then ${n0(m.next)} or less.${m.bosses?.length ? ` <b class="good">Good now against ${m.bosses.map(i => esc(S.bosses[i].name)).join(", ")}.</b>` : ""}</p><p class="small">${energyText(m.form, m.first, m.next)}</p></div>`; }).join("") || empty("None of your Pokémon can Mega Evolve for this type.")}</div>
+    ${bigSoon(m) ? `<p class="small" style="margin-top:.5rem"><b>Comes in Super Mega Raids on ${when(bigSoon(m).start)}.</b> One caught there can Mega Evolve without the first ${n0(m.first)} ${energyName(m.form)}${m.evolve ? `, so do not evolve your ${esc(v.name)} just for this` : ""}.</p>` : ""}<p class="small muted" style="margin-top:.5rem">${m.evolve ? "Evolve it first. " : ""}${n0(m.first)} ${energyName(m.form)} the first time, then ${n0(m.next)} or less.${m.bosses?.length ? ` <b class="good">Good now against ${m.bosses.map(i => esc(S.bosses[i].name)).join(", ")}.</b>` : ""}</p>${sp(m.form).p ? `<p class="small"><b>${esc(mv(sp(m.form).p))}</b> comes by itself while it is Mega Evolved, and gets stronger with its Mega Level. It does not work against Pokémon in Gyms.</p>` : ""}<p class="small">${energyText(m.form, m.first, m.next)}</p>${energyTasks(m.form)}</div>`; }).join("") || empty("None of your Pokémon can Mega Evolve for this type.")}</div>
   <p class="small muted" style="margin-top:.8rem">Solid bar: with its level and moves today. Faint bar: level 40 with the best moves. 100% is the best ordinary attacker of that type.</p>`;
 }
 function megaPanel(p) {
   if (!p.megas?.length) return "";
-  return `<div class="panel"><h2>Mega to bring</h2><p class="small muted">Level 40, best moves</p>${p.megas.slice(0, 5).map((c, i) => { const v = V.get(c.id); return `<div class="line"><span class="muted">${i + 1}</span>${pic(c.form)}<div class="grow"><button class="link" data-open="${v.id}">${esc(sp(c.form).n)}</button><div class="small muted">from your ${esc(v.name)} CP ${n0(v.cp)}${c.boost?.length ? ` · boosts everyone's ${c.boost.join(" and ")} moves` : ""}</div></div><div style="width:6.5rem">${meter(c.score, "var(--evolve)")}<span class="small">${c.now ? Math.round(c.now) + "% → " : ""}${Math.round(c.score)}%</span></div></div>`; }).join("")}</div>`;
+  return `<div class="panel"><h2>Mega to bring</h2><p class="small muted">Level 40, best moves</p>${p.megas.slice(0, 5).map((c, i) => { const v = V.get(c.id); return `<div class="line"><span class="muted">${i + 1}</span>${pic(c.form)}<div class="grow"><button class="link" data-open="${v.id}">${esc(sp(c.form).n)}</button><div class="small muted">from your ${esc(v.name)} CP ${n0(v.cp)}${c.boost?.length ? ` · boosts everyone's ${c.boost.join(" and ")} moves` : ""}</div></div><div class="barcol">${meter(c.score, "var(--evolve)")}<span class="small">${c.now ? Math.round(c.now) + "% → " : ""}${Math.round(c.score)}%</span></div></div>`; }).join("")}</div>`;
 }
 
 /* ---------- battle league: cups and team test ---------- */
+// Only Pokémon caught this season may enter a Catch Cup. The list does not say when that was, so there is nothing to rank.
+const catchCup = /catch cup/i, realCups = () => (S.cups || []).filter(c => !catchCup.test(c.title));
+function catchNote(e) {
+  const s = (S.calendar || []).find(x => x.kind === "season" && x.start <= e.start && x.end > e.start);
+  return ` <span class="small muted">Only Pokémon caught since ${s ? new Date(s.start).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : "the season began"}</span>`;
+}
 function cupOf(text) { // "Holiday Cup: Great League Edition" -> cup key
   const cp = /ultra/i.test(text) ? 2500 : /master/i.test(text) ? 10000 : 1500;
   if (/mega edition/i.test(text)) return "mega/" + cp;
+  if (catchCup.test(text)) return "";
   const c = (S.cups || []).find(c => c.cp === cp && text.toLowerCase().includes(c.title.toLowerCase())) || (S.cups || []).find(c => /EUIC/.test(text) && /EUIC/.test(c.title));
   return c ? c.key : /cup/i.test(text) ? "" : String(cp);
 }
@@ -159,7 +197,7 @@ const cupTitle = k => LEAGUE[k] || S.cups?.find(c => c.key === k)?.title || k;
 function seasonBar() {
   const gbl = (S.calendar || []).filter(e => e.kind === "go-battle-league"), cur = gbl.find(onNow), next = gbl.filter(e => new Date(e.start) > now()).sort((a, b) => a.start.localeCompare(b.start))[0];
   const parts = e => e.name.split(" | ")[0].replace(/, and /g, ", ").replace(/ and (?=[A-Z0-9][^,]*(Cup|League))/g, ", ").split(", ").map(x => x.trim()).filter(Boolean);
-  const show = (e, t) => e ? `<div class="row"><b>${t}</b>${parts(e).map(x => { const k = cupOf(x); return k ? `<button class="btn sm" data-tab="league" data-val="${k}">${esc(x)}</button>` : `<span class="tag">${esc(x)}</span>`; }).join("")}</div>` : "";
+  const show = (e, t) => e ? `<div class="row"><b>${t}</b>${parts(e).map(x => { const k = cupOf(x); return k ? `<button class="btn sm" data-tab="league" data-val="${k}">${esc(x)}</button>` : `<span class="tag">${esc(x)}</span>${catchCup.test(x) ? catchNote(e) : ""}`; }).join("")}</div>` : "";
   return cur || next ? `<div class="panel stack" style="margin-bottom:1.1rem;gap:.6rem">${show(cur, cur ? `On until ${when(cur.end)}` : "")}${show(next, next ? `From ${when(next.start)}` : "")}</div>` : "";
 }
 const ownName = (x, v) => `${v.shadow ? "Shadow " : ""}${sp(x.role.form).n} (yours, CP ${v.cp}${x.role.form !== v.species ? " " + v.name : ""})`;
@@ -208,7 +246,7 @@ async function cmpOut(a, b) {
   const [x, y] = await Promise.all([api("mon?id=" + a.id), api("mon?id=" + b.id)]);
   if (!$("#cmpout")) return;
   const rows = [], add = (l, p, q, n = null, low) => { const w = n && n[0] !== n[1] ? (n[0] > n[1]) !== !!low ? 0 : 1 : -1; rows.push(`<tr><th scope="row">${l}</th>${[p, q].map((t, i) => `<td class="${w === i ? "best" : ""}">${t}${w === i ? ' <span aria-label="better">✓</span>' : ""}</td>`).join("")}</tr>`); };
-  add("What to do", badge(a.verdict), badge(b.verdict));
+  add("What to do", badge(a), badge(b));
   add("Best use", `<span class="small">${esc(a.head)}</span>`, `<span class="small">${esc(b.head)}</span>`);
   add("CP", n0(a.cp), n0(b.cp), [a.cp, b.cp]);
   add("Level", a.bad ? "?" : a.level, b.bad ? "?" : b.level, [a.level, b.level]);
@@ -228,9 +266,11 @@ async function cmpOut(a, b) {
 }
 
 /* ---------- wish list ---------- */
+const yours = u => u.best < 1 ? "you have none yet" : `your best once built ${Math.round(u.best)}%${u.sixth < 1 ? "" : `, your sixth ${Math.round(u.sixth)}%`}`;
+const wishRole = u => u.pct > u.best || u.pct >= 80 ? `be a strong ${typeName(u.type)} attacker` : `join your best six for ${typeName(u.type)}`;
 function wish() {
   const ty = Object.entries(S.report.strength).sort((a, b) => a[1].now - b[1].now), w = S.report.wishes, nowW = w.filter(x => x.where?.length), rest = w.filter(x => !x.where?.length);
-  const card = x => `<div class="panel"><div class="who">${pic(x.species, { size: "mid", shadow: x.shadow })}<div><h3 style="font-size:1.1rem">${x.shadow ? "Shadow " : ""}${esc(sp(x.species).n)}</h3>${x.uses.map(u => `<div class="small" style="margin-top:.25rem">${type(u.type)} ${Math.round(u.pct)}% <span class="muted">· yours reach ${Math.round(u.pct - u.gain)}%</span></div>`).join("")}${x.where?.length ? `<p class="small good" style="margin-top:.4rem">${x.where.map(esc).join(". ")}</p>` : ""}</div></div></div>`;
+  const card = x => `<div class="panel"><div class="who">${pic(x.species, { size: "mid", shadow: x.shadow })}<div><h3 style="font-size:1.1rem">${x.shadow ? "Shadow " : ""}${esc(sp(x.species).n)}</h3>${x.uses.map(u => `<div class="small" style="margin-top:.25rem">${type(u.type)} ${Math.round(u.pct)}% <span class="muted">· ${yours(u)}</span></div>`).join("")}${x.where?.length ? `<p class="small good" style="margin-top:.4rem">${x.where.map(esc).join(". ")}</p>` : ""}${x.how ? `<p class="small" style="margin-top:.4rem">${esc(x.how)}.</p>` : ""}</div></div></div>`;
   main.innerHTML = head("Wish list", "Strong Pokémon you do not have, sorted by how much they would add to your raid teams.") +
     `<section style="margin-top:0"><h2>You can get these now or soon</h2><div class="grid wide">${nowW.map(card).join("") || empty("Nothing you need is in raids, with Team Rocket or in the calendar.")}</div></section>
   <section><h2>Watch for these</h2><p class="muted" style="margin-bottom:.8rem">Not in the current calendar. They usually come back in raids.</p><div class="grid wide">${rest.slice(0, 18).map(card).join("")}</div></section>
@@ -238,11 +278,17 @@ function wish() {
 }
 
 /* ---------- events ---------- */
-const EV = { "community-day": "Community Day", "raid-hour": "Raid hour", "raid-day": "Raid day", "raid-battles": "Raids", "max-mondays": "Max Monday", "max-battles": "Max Battle Day", "go-battle-league": "Battle League", "pokemon-spotlight-hour": "Spotlight hour", "pokemon-go-tour": "GO Tour", "choose-your-path": "Research", "go-rocket-takeover": "Team Rocket", season: "Season", event: "Event" };
+const EV = { "community-day": "Community Day", "raid-hour": "Raid hour", "raid-day": "Raid day", "raid-battles": "Raids", "max-mondays": "Max Monday", "max-battles": "Max Battle Day", "go-battle-league": "Battle League", "pokemon-spotlight-hour": "Spotlight hour", "pokemon-go-tour": "GO Tour", "choose-your-path": "Research", "go-rocket-takeover": "Team Rocket", "timed-research": "Research", "go-pass": "GO Pass", season: "Season", event: "Event" };
 function events() {
-  const mine = new Map(S.report.events.map(e => [e.name + e.start, e]));
+  const mine = new Map(S.report.events.map(e => [e.name + e.start, e])), r = reasons();
+  // What it pays extra for everybody, and what there is to do and to find.
+  const more = e => {
+    if (e.kind === "community-day" || e.kind === "pokemon-spotlight-hour") return "";
+    const b = (e.bonuses || []).filter(t => !/^Paid ticket|GO Pass Deluxe/.test(t)), x = [b.length ? `<b>Extra:</b> ${b.slice(0, 4).map(esc).join(" · ")}${b.length > 4 ? ` · ${b.length - 4} more` : ""}` : "", esc(e.note || ""), ...spotLines(e, r)].filter(Boolean);
+    return x.map(t => `<div class="small" style="margin-top:.2rem">${t}</div>`).join("");
+  };
   const l = (S.calendar || []).filter(e => new Date(e.end) > now() && e.kind !== "season" && (!ui.evmine || mine.get(e.name + e.start)?.yours?.length)).sort((a, b) => a.start.localeCompare(b.start));
-  const line = e => { const m = mine.get(e.name + e.start); return `<div class="line evline">${e.species?.length ? pic(e.species[0]) : '<img src="ball.svg" alt="" width="48" height="48" style="opacity:.6">'}<div class="grow"><b>${esc(e.name.split(" | ")[0])}</b><div class="small muted"><span class="tag">${EV[e.kind] || "Event"}</span> ${e.start.slice(0, 10) === e.end.slice(0, 10) ? `${when(e.start)}, ${evHours(e)}` : `${when(e.start)} to ${when(e.end)}`}${e.link ? ` · ${ext(e.link, "Details", "")}` : ""}${m?.yours?.length ? ` · you have ${m.yours.length}. ${esc(m.tip)}` : ""}</div></div>${/^raid/.test(e.kind) && e.species?.length ? `<button class="btn sm" data-next="${e.species[0]}" data-shadow="${/^shadow/i.test(e.name) ? 1 : ""}">My team</button>` : e.kind === "community-day" ? '<a class="btn sm" href="#cd">My plan</a>' : e.kind === "go-battle-league" ? '<a class="btn sm" href="#pvp">My picks</a>' : ""}</div>`; };
+  const line = e => { const m = mine.get(e.name + e.start); return `<div class="line evline">${e.species?.length ? pic(e.species[0]) : '<img src="ball.svg" alt="" width="48" height="48" style="opacity:.6">'}<div class="grow"><b>${esc(e.name.split(" | ")[0])}</b><div class="small muted"><span class="tag">${EV[e.kind] || "Event"}</span> ${e.start.slice(0, 10) === e.end.slice(0, 10) ? `${when(e.start)}, ${evHours(e)}` : `${when(e.start)} to ${when(e.end)}`}${e.link ? ` · ${ext(e.link, "Details", "")}` : ""}${m?.yours?.length ? ` · you have ${m.yours.length}. ${esc(m.tip)}` : ""}${evHelp(e) ? `${m?.yours?.length && m.tip ? " " : " · "}${esc(evHelp(e))}` : ""}</div>${more(e)}</div>${/^raid/.test(e.kind) && e.species?.length ? nextBtn(usefulFirst(e)[0], e, "My team") : e.kind === "community-day" ? '<a class="btn sm" href="#cd">My plan</a>' : e.kind === "go-battle-league" ? '<a class="btn sm" href="#pvp">My picks</a>' : ""}</div>`; };
   const cur = l.filter(e => new Date(e.start) <= now()), soon = l.filter(e => new Date(e.start) > now()), months = new Map();
   for (const e of soon) { const k = new Date(e.start).toLocaleDateString("en-US", { month: "long", year: "numeric" }); months.set(k, [...(months.get(k) || []), e]); }
   main.innerHTML = head("Events", "Everything announced so far, and what it means for your Pokémon.", `<label class="c"><input type="checkbox" id="evmine" ${ui.evmine ? "checked" : ""}> Only events for Pokémon I have</label>`) +
@@ -256,12 +302,12 @@ function trades() {
   return `<p class="muted" style="max-width:72ch;margin-bottom:1rem">These are on your spares list, but a trade does more than a transfer. Both sides still get candy, and a trade gives new random IVs. A lucky trade has at least 12 in each and costs half the stardust to power up.</p>
   <div class="two"><div class="panel"><div class="row between"><h2>Free evolution after a trade</h2>${a.length ? findBtn(a.map(t => t.id)) : ""}</div><p class="small muted">Swap these with someone who has the same kind, and both evolve without candy.</p>${a.map(line).join("") || '<p class="muted">None among your spares.</p>'}</div>
   <div class="panel"><div class="row between"><h2>Worth a second chance at IVs</h2>${b.length ? findBtn(b.map(t => t.id)) : ""}</div><p class="small muted">Good species, but these have low IVs. Swap like for like and one may come back great.</p>${b.map(line).join("") || '<p class="muted">None among your spares.</p>'}</div></div>
-  <p class="small muted" style="margin-top:.8rem">Shadows and mythical Pokémon cannot be traded. Each one can only be traded once. Legendary, shiny and new-to-the-Pokédex Pokémon count as a Special Trade: one a day, and more stardust.</p>`;
+  <p class="small muted" style="margin-top:.8rem">Shadows and mythical Pokémon cannot be traded, except Meltan and Melmetal. Each one can only be traded once. Legendary, shiny and new-to-the-Pokédex Pokémon count as a Special Trade: one a day, and more stardust.</p>`;
 }
 
 /* ---------- screenshots ---------- */
 function shotsTab() {
-  return `<div class="panel stack drop" id="drop"><h2>Add from screenshots</h2><p class="muted" style="max-width:72ch">In the game, open a Pokémon, choose Appraise, tap once so the three bars show, and take a screenshot. Do as many as you like, then choose them all here${remote ? "" : ", drag them in, or paste one"}. They are read on this ${remote ? "phone" : "computer"} and not sent anywhere. Check the numbers before adding them.</p><p class="muted small" style="max-width:72ch">To add the moves too, close the appraisal, scroll down until the attacks show, and take a second screenshot right after the first. The two are matched by themselves. If the candy and stardust show on it, those are filled in as well. A picture without the three bars only updates candy.</p><div class="row"><label class="btn main" tabindex="0">Choose screenshots<input type="file" id="shots" accept="image/*" multiple hidden></label><span id="shotstat" class="muted" role="status"></span></div></div><div id="shotlist" style="margin-top:1.2rem"></div>`;
+  return `<div class="panel stack drop" id="drop"><h2>Add from screenshots</h2><p class="muted" style="max-width:72ch">In the game, open a Pokémon and tap the appraisal button, just above the menu button at the bottom. When the three bars show, take a screenshot. Do as many as you like, then choose them all here${remote ? "" : ", drag them in, or paste one"}. They are read on this ${remote ? "phone" : "computer"} and not sent anywhere. Check the numbers before adding them.</p><p class="muted small" style="max-width:72ch">To add the moves too, close the appraisal, scroll down until the attacks show, and take a second screenshot right after the first. The two are matched by themselves. If the candy and stardust show on it, those are filled in as well. A picture without the three bars only updates candy.</p><div class="row"><label class="btn main" tabindex="0">Choose screenshots<input type="file" id="shots" accept="image/*" multiple hidden></label><span id="shotstat" class="muted" role="status"></span></div></div><div id="shotlist" style="margin-top:1.2rem"></div>`;
 }
 async function addShots(files) {
   files = [...files].filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|heic)$/i.test(f.name)); if (!files.length) return toast("Those are not pictures");
@@ -322,7 +368,7 @@ async function saveShots() {
   const ids = new Set(l.filter(x => x.go !== "add").map(x => x.go)), done = S.report.views.filter(v => !before.has(v.id) || ids.has(v.id));
   ui.shots = []; ui.stock = {}; ui.dust = null; render(true);
   if (!l.length) return toast(S.undo, true);
-  $("#shotlist").innerHTML = `<div class="panel"><h2>Saved. Here is the verdict</h2>${done.map(v => `<div class="line">${pic(v.species, v)}<div class="grow"><button class="link" data-open="${v.id}">${esc(nm(v))} CP ${n0(v.cp)}</button><div class="small muted">${esc(v.head)}</div></div>${badge(v.verdict)}</div>`).join("")}</div>`;
+  $("#shotlist").innerHTML = `<div class="panel"><h2>Saved. Here is the verdict</h2>${done.map(v => `<div class="line">${pic(v.species, v)}<div class="grow"><button class="link" data-open="${v.id}">${esc(nm(v))} CP ${n0(v.cp)}</button><div class="small muted">${esc(v.head)}</div></div>${badge(v)}</div>`).join("")}</div>`;
   toast(S.undo, true);
 }
 

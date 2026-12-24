@@ -100,11 +100,11 @@ function saveFor(kind) {
 }
 function boostItem(name, what, kind) {
   const n = item(name.toLowerCase());
-  return `<div class="line"><div class="grow"><b>${name}</b><div class="small muted">${what} ${saveFor(kind)}</div></div><input type="number" inputmode="numeric" min="0" class="cn" data-acc="${name}" aria-label="${name}" value="${n ?? ""}" placeholder="How many">${n ? `<button class="btn sm" data-act="useditem" data-item="${name}">Used one</button>` : ""}</div>`;
+  return `<div class="line"><div class="grow"><b>${name}</b><div class="small muted">${what} ${saveFor(kind)}</div></div><input type="number" inputmode="numeric" min="0" class="cn" data-acc="${name}" aria-label="${name}" value="${n ?? ""}" placeholder="0">${n ? `<button class="btn sm" data-act="useditem" data-item="${name}">Used one</button>` : ""}</div>`;
 }
 function itemsPanel() {
   const have = new Set(S.account.map(k => itemKey(k.name))), top = ["star piece", "lucky egg"], l = [...S.account, ...DEFITEMS.filter(n => !have.has(itemKey(n))).map(n => ({ name: n }))].filter(k => !top.includes(itemKey(k.name)));
-  return `<div class="panel stack" id="items"><h2>Your items</h2><div>${boostItem("Star Piece", "50% more stardust for 30 minutes.", "dust")}${boostItem("Lucky Egg", "Double XP for 30 minutes.", "xp")}</div><p class="muted small">The rest is used for the stardust budget, evolutions, TMs and raids. An empty box means it was never counted.</p><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr));gap:.7rem">${l.map(k => `<label class="f">${esc(k.name)}<input type="number" inputmode="numeric" min="0" data-acc="${esc(k.name)}" value="${k.value ?? ""}"></label>`).join("")}</div></div>`;
+  return `<div class="panel stack" id="items"><h2>Your items</h2><div>${boostItem("Star Piece", "50% more stardust for 30 minutes.", "dust")}${boostItem("Lucky Egg", "Double XP for 30 minutes.", "xp")}</div><p class="muted small">The rest is used for the stardust budget, evolutions, TMs and raids. An empty box means it was never counted.</p><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr));gap:.7rem">${l.map(k => `<label class="f">${esc(k.name)}<input type="number" inputmode="numeric" min="0" data-acc="${esc(k.name)}" value="${k.value ?? ""}">${itemKey(k.name) === "stardust" ? bigNote(k.value) : ""}</label>`).join("")}</div></div>`;
 }
 const countOf = (name, one = name) => { const n = item(name.toLowerCase()); return n === undefined ? "" : ` You have ${n ? plural(n, one) : "none"}.`; };
 

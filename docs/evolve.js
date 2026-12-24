@@ -17,13 +17,24 @@ function takesList(v) {
   return `<h3>What it takes</h3><ul class="takes">${x.takes.map(t => { const [i, c, say] = TAKEN[t.have], candy = / candy$/.test(t.text); return `<li><span class="${c}" role="img" aria-label="${say}">${i}</span><span>${esc(t.text)}${candy ? ` · ${candyBtn(fam)}` : t.have === "ask" ? ` · ${remote && !onApp ? "not counted yet" : `<a href="#${onApp ? "app" : "settings"}">Enter how many you have</a>`}` : t.note ? ` · <span class="muted">${esc(t.note)}</span>` : ""}</span></li>`; }).join("")}</ul>${first ? `<p class="small warn">You have it, but steps that do more for you need it first.</p>` : ""}${x.pay?.can === "rare" && x.pay.rare ? `<p class="small"><span class="rarecandy">Its own candy is not enough.</span> The rest would take ${rareAmount(x.pay.rare)}.</p>` : ""}`;
 }
 function evoDay(v) {
-  const x = v.evo; if (!x.until) return "";
+  const x = v.evo, on = x.today && S.report.community.find(c => c.on && c.picks.some(p => p.id === v.id));
+  if (on) return `<p class="small"><b>${esc(on.name)}</b>: on now, until ${hour(on.end)}. <a href="#cd">See the plan</a></p>`;
+  if (!x.until) return "";
   const l = S.report.community.filter(c => c.start === x.until), c = l.find(c => c.picks?.some(p => p.id === v.id)) || l[0];
   return `<p class="small">${c ? `<b>${esc(c.name)}</b>: ` : ""}${new Date(x.until).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}${c ? `, ${evHours({ ...c, kind: "community-day" })}. <a href="#cd">See the plan</a>` : ""}</p>`;
 }
+/* For some days after a Community Day: did he evolve the ones that were picked? The list cannot know, and
+   as long as it does not, nothing of that family is let go. One tap for each. */
+const askOf = id => { for (const c of S.report.asked || []) { const p = c.picks.find(p => p.id === id); if (p) return { c, p }; } };
+const askBtns = ({ c, p }) => `<div class="row" style="margin-top:.5rem"><button class="btn sm main" style="white-space:normal;text-align:left" data-act="cdyes" data-id="${p.id}">Yes, it is ${/^[AEIOU]/.test(sp(p.form).n) ? "an" : "a"} ${esc(sp(p.form).n)} with ${esc(p.move)}</button><button class="btn sm" data-act="cdno" data-id="${p.id}" data-day="${c.start.slice(0, 10)}">No</button><button class="link small" data-act="evolve" data-id="${p.id}" data-form="${p.form}">Evolved, but with another move</button></div>`;
+const askCard = () => (S.report.asked || []).map(c => `<section class="asked" style="margin-bottom:1.5rem"><div class="panel"><h2>Did you evolve ${c.picks.length === 1 ? "this one" : "these"} on ${new Date(c.start).toLocaleDateString("en-US", { month: "long", day: "numeric" })}?</h2><p class="small muted">${esc(c.name)} is over.${S.candy?.[sp(c.species[0]).y] ? " With a yes, the candy it took goes off your count." : ""} Until you answer, or until ${new Date(new Date(c.end).getTime() + D.askDays * 864e5).toLocaleDateString("en-US", { month: "long", day: "numeric" })}, none of that family is on the transfer list.</p>${c.picks.map(p => { const v = V.get(p.id); return `<div class="line">${pic(p.form, v)}<div class="grow"><button class="link" data-open="${v.id}">${esc(nm(v))} CP ${n0(v.cp)}</button> <span class="small muted">${v.a}/${v.d}/${v.s}</span>${askBtns({ c, p })}</div></div>`; }).join("")}</div></section>`).join("");
+// The next question moves to the same spot, so the second click of a double click must not answer it.
+const askTap = f => async b => { if (performance.now() - (askTap.at || -999) < 800) return; askTap.at = performance.now(); await f(b.dataset); drawer.close(); askTap.at = performance.now(); };
+// The move that a Community Day teaches, while it is on.
+const dayMove = t => S.report.community.filter(c => c.on).flatMap(c => c.learn || []).find(l => l.species === t)?.move;
 /* The panel on a Pokémon's card. */
 function evoCard(v) {
-  const x = v.evo; if (!x) return "";
+  const x = v.evo; if (!x || askOf(v.id)) return ""; // the question is in the panel above
   const [, c] = EVOS[x.answer], why = (x.why || []).filter(w => w !== v.head && !(v.why || []).some(y => w !== y && w.endsWith(y))), o = x.other && V.get(x.other), yes = evoIs(v, "yes", "wait", "dex");
   return `<div class="say ${c} evobox"><h3>Should you evolve it?</h3><div class="who">${x.to ? pic(x.to, v) : ""}<div><b class="evohead">${esc(x.head)}</b>${x.to ? `<div class="small">${yes ? `Into ${evoName(x)}${evoVia(x)}` : `It would become ${evoName(x)}`}${x.cp ? `, CP ${n0(x.cp)} right after` : ""}</div>` : ""}</div></div>
     ${why.length ? `<ul>${why.map(w => `<li>${esc(w)}.</li>`).join("")}</ul>` : ""}${evoDay(v)}
@@ -33,7 +44,7 @@ function evoCard(v) {
 }
 /* When he marks an evolution that was not advised, he may not have pressed the button yet. */
 function evoWarn(v, to) {
-  const x = v.evo; if (!x || !v.id) return "";
+  const x = v.evo; if (!x || !v.id || askOf(v.id)) return ""; // he was asked whether he did it
   const ok = evoIs(v, "yes", "dex") && (!to || x.to === to || x.via?.includes(to)), lose = (x.care || []).filter(w => /exclusive|own note/.test(w));
   if (ok && !lose.length) return "";
   return `<div class="say wait" style="margin:.8rem 0"><b>Not evolved yet? Then look at this first.</b><ul>${ok ? "" : `<li>The advice for this one: ${esc(x.head)}${evoIs(v, "yes", "wait", "dex") && x.to ? `, into ${evoName(x)}` : ""}.</li>`}${lose.map(w => `<li>${esc(w)}.</li>`).join("")}</ul></div>`;
@@ -46,7 +57,7 @@ const dexRow = v => { const x = v.evo, p = x.pay; return `<div class="line">${pi
 const PAYORDER = { yes: 0, task: 1, "": 2, rare: 3, short: 4 };
 function evoLists() {
   const l = active().filter(v => v.evo), at = new Map(S.report.can.map((p, i) => [p.id, i])), of = k => l.filter(v => v.evo.answer === k), pay = v => PAYORDER[v.evo.pay.can || ""];
-  const slow = v => /can wait/.test(v.evo.head) ? 1 : 0, place = v => at.get(v.id) ?? 998;
+  const slow = v => v.evo.today ? -1 : /can wait/.test(v.evo.head) ? 1 : 0, place = v => at.get(v.id) ?? 998;
   return { l,
     yes: of("yes").sort((a, b) => slow(a) - slow(b) || pay(a) - pay(b) || place(a) - place(b)),
     wait: of("wait").sort((a, b) => (a.evo.until || "9").localeCompare(b.evo.until || "9") || (b.roles?.[0]?.score || 0) - (a.roles?.[0]?.score || 0)),
@@ -87,15 +98,18 @@ async function evoFind(k) {
   modal.showModal(); modal.scrollTop = 0;
 }
 function evoTab() {
-  const { l, yes, wait, dex } = evoLists(), ready = yes.filter(v => v.evo.pay.can === "yes").length, dexnow = dex.filter(v => v.evo.pay.can === "yes"), rest = l.length - yes.length - wait.length - dex.length;
+  const { l, yes, wait, dex } = evoLists(), ready = yes.filter(v => v.evo.pay.can === "yes").length, dexnow = dex.filter(v => v.evo.pay.can === "yes"), rest = l.length - yes.length - wait.length - dex.length, max = yes.filter(v => v.verdict !== "evolve").length;
   if (!l.length) return empty("Nothing on your list can evolve.");
   const more = (k, x, n) => ui[k] || x.length <= n ? "" : `<p style="text-align:center;margin-top:1rem"><button class="btn" data-act="evomore" data-k="${k}">Show ${n0(x.length - n)} more</button></p>`, cut = (k, x, n) => x.slice(0, ui[k] ? 999 : n);
   const sec = (id, t, h, x, k, n) => x.length ? `<section id="${id}"><h2>${t} (${n0(x.length)})</h2><p class="muted" style="margin:.3rem 0 .8rem;max-width:70ch">${h}</p>${k === "evod" ? `<div class="grid wide dexgrid">${cut(k, x, n).map(dexRow).join("")}</div>` : `<div class="stack">${cut(k, x, n).map((v, i) => evoRow(v, i + 1)).join("")}</div>`}${more(k, x, n)}</section>` : "";
-  return `<div class="panel"><p><b>${plural(l.length, "Pokémon", "Pokémon")} of yours can still evolve.</b> ${n0(yes.length)} should${ready ? `, ${n0(ready)} of them right now` : ""}. ${n0(wait.length)} should wait for something. ${n0(dex.length)} are worth it once, for your Pokédex. The other ${n0(rest)} are better left as they are for now.</p><p class="small muted">Evolving cannot be undone in the game. Open a Pokémon to see its answer before you press the button. A Pokémon that is not on this page has its reason on its card.</p></div>
+  return `<div class="panel"><p><b>${plural(l.length, "Pokémon", "Pokémon")} of yours can still evolve.</b> ${n0(yes.length)} should${max && max < yes.length ? `: ${n0(yes.length - max)} for your raid and battle teams, and ${n0(max)} only for Max Battles` : ""}. ${ready ? `You can do ${n0(ready)} of them right now. ` : ""}${n0(wait.length)} should wait for something. ${n0(dex.length)} are worth it once, for your Pokédex. The other ${n0(rest)} are better left as they are for now.</p><p class="small muted">Evolving cannot be undone in the game. Open a Pokémon to see its answer before you press the button. A Pokémon that is not on this page has its reason on its card.</p></div>
   ${sec("evoyes", "Evolve these", "They make one of your teams better. The ones you can pay for come first.", yes, "evoy", 12)}
   ${countForm(yes.map(v => v.evo.pay))}
   ${eggPanel(yes, dex)}
   ${sec("evowait", "Evolve these later", "The right ones, but not the right moment. Evolved now, they would miss their best move or have no use yet.", wait, "evow", 8)}
   ${sec("evodex", "Once, for the Pokédex", `One Pokémon for every number that is missing here, the cheapest first.${dexnow.length ? ` You can do ${n0(dexnow.length)} of them now, for ${n0(dexnow.reduce((n, v) => n + v.evo.pay.candy, 0))} candy.` : ""} Had it before? Tick it on the <a href="#dex">Pokédex page</a> and it goes away here.`, dex, "evod", 24)}`;
 }
-Object.assign(LATE, { evofind: b => evoFind(b.dataset.k), evomore: b => { ui[b.dataset.k] = true; render(true); } });
+Object.assign(LATE, {
+  cdyes: askTap(({ id }) => { const { p } = askOf(id); return act("evolve", [id], { value: p.form, [sp(p.form).f.includes(p.moveId) ? "fast" : "charged"]: p.moveId || "" }); }),
+  cdno: askTap(async ({ id, day }) => { setState(await api("todo", { key: `evono:${day}:${id}`, done: true })); render(true); toast(S.undo, true); }),
+  evofind: b => evoFind(b.dataset.k), evomore: b => { ui[b.dataset.k] = true; render(true); } });

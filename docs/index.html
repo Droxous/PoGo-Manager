@@ -20,6 +20,7 @@
 <script src="boot.js" defer></script>
 <script src="shots.js" defer></script>
 <script src="more.js" defer></script>
+<script src="scans.js" defer></script>
 <script src="extras.js" defer></script>
 <script src="howto.js" defer></script>
 <script src="battle.js" defer></script>
@@ -43,6 +44,7 @@
     <button id="menu" aria-expanded="false" aria-controls="nav">Home</button>
     <form id="findform" role="search"><input type="search" id="find" placeholder="Find one of mine" aria-label="Find one of my Pokémon" autocomplete="off"><div id="findout"></div></form>
     <nav id="nav" aria-label="Pages"></nav>
+    <div id="undoline"></div>
     <div class="side-foot">
       <div class="sizes" role="group" aria-label="Text size">
         <button data-size="normal" aria-label="Normal text">A</button>
@@ -55,7 +57,7 @@
   <main id="main" tabindex="-1"><div class="loading"><img src="ball.svg" alt="" width="72" height="72"><p>Working out the best use for every Pokémon…</p></div></main>
 </div>
 <dialog id="drawer" class="drawer" aria-label="Pokémon details"></dialog>
-<dialog id="modal" class="modal"></dialog>
+<dialog id="modal" class="modal" aria-labelledby="modaltitle"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <datalist id="dl-species"></datalist>
 </body>

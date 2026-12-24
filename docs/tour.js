@@ -3,6 +3,16 @@
 
 // Newest first. Give a new entry the next number, and it is shown once after the update.
 const NEWS = [
+  { id: 11, date: "December 24, 2026", items: [
+    ["Is this raid worth a pass?", "Every boss now says so for your own teams, and the most useful one opens first. Bosses in costume are listed too.", "raid"],
+    ["Megas, worked out again", "The extra attack that many Megas have by themselves now counts, so your best ones have a new order. Super Mega Raids say how many trainers it takes.", "raid/mega"],
+    ["Take over a list from Poke Genie", "If you scan with that app, choose its file. New ones are added, changed ones are updated, and you see it all before anything is saved.", "add/genie"],
+    ["On Community Day itself", "The plan says evolve now while the move can be learned, and asks afterwards which ones you evolved. It also names the Mega that brings extra candy.", "cd"],
+    ["What did the grunt say?", "Tap the sentence, and see the team to use against that grunt.", "rocket"],
+    ["Events and research", "What an event has that is new for your Pokédex, what a research pays, and which tasks give Mega Energy or Rare Candy.", "events"],
+    ["Tags for whole groups", "The game can put a tag on many Pokémon at once. Each group comes with a search text, so your raid team is tagged in a minute.", "nick"],
+    ["Phone and computer", "When both changed something, it is put together, or you are asked. The phone app can save a full copy, and Home says when your second copy has stopped.", "app"],
+    ["Easier to use", "Back closes a card and keeps your place in the list, Undo stays in the menu, and on a phone your raid team comes first.", "list"]] },
   { id: 10, date: "December 23, 2026", items: [
     ["Your list on the iPhone", "A free app for the Home Screen, with your whole list, your raid teams and all the advice. It works anywhere, also without internet.", "app"],
     ["Changes come back to the computer", "What you catch, transfer or count while you are out is put on this list with two taps. When both sides changed the same thing, you are asked which is right.", "app"]] },
@@ -21,7 +31,7 @@ const NEWS = [
     ["Rare Candy is marked", "Steps that need it stand apart, with the exact amount. Rare Pokémon and the very best ones that deserve it come first, and the program asks before it takes any off.", "build/now"],
     ["Shadow Raids", "Your best team, what a catch would do for you, which ones are coming, Purified Gems, and your best shadow attackers.", "raid/shadow"],
     ["Mega Energy", "Keep it next to the candy. The Megas page then says when you have enough.", "build/candy"],
-    ["Star Pieces and Lucky Eggs", "Count them under your items, with the next event that is worth one.", "settings"],
+    ["Star Pieces and Lucky Eggs", "Count them under your items, with the next event that is worth one.", "settings", "app"],
     ["The whole family", "Search for Gible in My Pokémon, and one button shows Gabite and Garchomp too.", "list"]] },
   { id: 6, date: "December 22, 2026", items: [
     ["New versions come by themselves", "The program fetches its own updates, tries each on a copy of your list first, and starts it the next time you open it.", "settings"],
@@ -59,8 +69,14 @@ const TOUR = [
 const TOURTIP = "Select any Pokémon, anywhere, to see what it can become and why. And if you press something by mistake, Undo takes it back.";
 
 function newsBox() {
-  const seen = remote ? 0 : S.settings.news || 0, fresh = NEWS.filter(n => n.id > seen), l = fresh.length ? fresh : NEWS;
-  modal.innerHTML = `<h2>What's new</h2>${l.map(n => `<p class="small muted" style="margin-top:1rem">${n.date}</p>${n.items.map(([t, s, go]) => `<div class="line"><div class="grow"><b>${esc(t)}</b><div class="small muted">${esc(s)}</div></div>${go ? `<button class="btn sm" data-goto="${go}">Look</button>` : ""}</div>`).join("")}`).join("")}<div class="row" style="margin-top:1.2rem"><button class="btn main" data-act="tour" autofocus>Show me around</button><button class="btn" data-act="closemodal">Close</button></div>`;
+  const seen = remote ? 0 : S.settings.news || 0, foot = no => `<div class="row stick"><button class="btn main" data-act="tour" autofocus>Show me around</button><button class="btn" data-act="closemodal">${no}</button></div>`;
+  if (!remote && !seen) { // the first start: nothing is new to someone who has not seen the program
+    modal.innerHTML = `<h2>Welcome to PoGo Manager</h2><p style="margin-top:.8rem">A short tour shows you the pages you will use every week. It takes about a minute, and you can start it later on the How to page as well.</p>${foot("Not now")}`;
+    return modal.showModal();
+  }
+  const fresh = NEWS.filter(n => seen && n.id > seen), l = fresh.length ? fresh : NEWS.slice(0, 1), old = NEWS.slice(l.length);
+  const list = l => l.map(n => `${n.date === NEWS[NEWS.indexOf(n) - 1]?.date ? "" : `<p class="small muted" style="margin-top:1rem">${n.date}</p>`}${n.items.map(([t, s, go, app]) => [t, s, remote && go === "settings" ? onApp && app : go]).map(([t, s, go]) => `<div class="line"><div class="grow"><b>${esc(t)}</b><div class="small muted">${esc(s)}</div></div>${go ? `<button class="btn sm" data-goto="${go}">Look</button>` : ""}</div>`).join("")}`).join("");
+  modal.innerHTML = `<h2>What's new</h2>${list(l)}${old.length ? `<details class="morerows"><summary>Older changes</summary>${list(old)}</details>` : ""}${foot("Close")}`;
   modal.showModal(); modal.scrollTop = 0;
 }
 // Once after an update. It counts as seen as soon as it was on the screen.
@@ -68,6 +84,7 @@ async function newsOnce() {
   if (remote || (S.settings.news || 0) >= NEWS[0].id || modal.open || drawer.open) return;
   newsBox();
   await save(() => ({ settings: { ...S.settings, news: NEWS[0].id } }));
+  ui.newsStep = S.undoStep; $("#undoline").innerHTML = undoLine(); // not a change of his, so there is nothing to offer
 }
 function tourShow(i) {
   let el = $("#tour");

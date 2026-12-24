@@ -28,7 +28,7 @@ function walkKm(w) {
   const v = V.get(w.id);
   return `1 candy every <b>${w.km} km</b>. ${w.ask ? `Its next steps take ${n0(w.need)} candy, and yours is not counted yet` : `${n0(w.need)} candy still missing, which is ${n0(w.lasts)} km`} · ${candyBtn(sp(v.species).y)}`;
 }
-const walkRow = (w, i) => { const v = V.get(w.id); return v ? `<div class="panel plan"><span class="n">${i + 1}</span>${pic(w.form, v)}<div><button class="link" data-open="${v.id}">${esc(nm(v))} CP ${n0(v.cp)}${walkFor(w, v)}</button>${w.task ? `<p><b>${esc(walkTask(w))}</b></p>` : ""}<p>${esc(w.why)}.</p>${w.task ? "" : `<p class="small">${walkKm(w)}</p>`}${w.mega ? `<p class="small muted">Once one of its kind has been Mega Evolved, walking also gives ${walkEnergy(w.km)} Mega Energy with every candy.</p>` : ""}</div><div class="num small"><b>${w.km}</b> km</div></div>` : ""; };
+const walkRow = (w, i) => { const v = V.get(w.id); return v ? `<div class="panel plan"><span class="n">${i + 1}</span>${pic(w.form, v)}<div><button class="link" data-open="${v.id}">${esc(nm(v))} CP ${n0(v.cp)}${walkFor(w, v)}</button>${w.task ? `<p><b>${esc(walkTask(w))}</b></p>` : ""}<p>${esc(w.why)}.</p>${w.task ? "" : `<p class="small">${walkKm(w)}</p>`}${w.mega ? `<p class="small muted">Once one of its kind has been Mega Evolved, walking also gives ${walkEnergy(w.km)} Mega Energy with every candy.</p>` : ""}</div><div class="num small">${w.task ? "" : `<b>${w.km}</b> km`}</div></div>` : ""; };
 function walkTab() {
   const l = S.report.walks || [], of = k => l.filter(w => w.kind === k), task = of("task"), rare = of("rare"), other = of("candy"), dex = of("dex"), top = l[0] && V.get(l[0].id);
   if (!top) return empty("Nothing needs a walk right now. Walk with the one you like best.");

@@ -1,7 +1,7 @@
 "use strict";
 /* Starts the app: makes sure everything is on the phone, starts the engine, and lets the pages talk to
    it as if it were the program on the computer. Loaded before all the others. */
-const APP = "10-8e71e2b6", FANMADE = "An unofficial fan project. It is not made, approved or supported by Niantic, Scopely, Nintendo, The Pokémon Company, Creatures or GAME FREAK.";
+const APP = "11-3d0d4688", FANMADE = "An unofficial fan project. It is not made, approved or supported by Niantic, Scopely, Nintendo, The Pokémon Company, Creatures or GAME FREAK.";
 (() => {
   const real = window.fetch.bind(window), byId = id => document.getElementById(id);
   const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
@@ -62,21 +62,65 @@ const APP = "10-8e71e2b6", FANMADE = "An unofficial fan project. It is not made,
     worker = new Worker(URL.createObjectURL(new Blob([await code.text()], { type: "text/javascript" })));
     worker.onmessage = e => {
       const m = e.data;
-      if (m.ready) return up(true);
+      if (m.ready) return again().then(() => up(true));
       if (m.failed) { dead = m.failed; up(); for (const w of waiting.values()) w({ error: dead }); waiting.clear(); return; }
       waiting.get(m.id)?.(m); waiting.delete(m.id);
     };
     worker.onerror = e => { dead = "The app could not start. Close it and open it again."; console.error(e.message); up(); };
     worker.postMessage({ start: b }, [b]);
   }
+  // The engine gets a copy of the body: it may be needed once more.
+  const send = x => new Promise(ok => { const id = ++seq; waiting.set(id, m => { asked.delete(id); ok(m); }); if (x.method === "POST") asked.add(id); worker.postMessage({ id, ...x }); });
+  const asked = new Set();
+
+  /* ---------- the browser closed the database ---------- */
+  // An iPhone does that now and then while the app is in the background. Nothing can be saved after it, and
+  // only a new start helps. What he just did is kept over that start and then sent again, exactly once.
+  const NOTSAVED = "The phone could not save this. Close the app and open it again.";
+  function keepFor(x) {
+    try {
+      if (Date.now() - (+sessionStorage.again || 0) < 60000) return error(NOTSAVED); // it did not help just now
+      const b = x.body ? new Uint8Array(x.body) : [];
+      let t = ""; for (let i = 0; i < b.length; i += 8192) t += String.fromCharCode(...b.subarray(i, i + 8192));
+      sessionStorage.kept = JSON.stringify({ method: x.method, path: x.path, body: x.body && btoa(t), type: x.type });
+      sessionStorage.again = Date.now();
+    } catch { try { delete sessionStorage.kept; } catch { /* no storage */ } return error(NOTSAVED); }
+    leaving = "again"; location.reload();
+    return new Promise(() => {});
+  }
+  async function again() {
+    let x, unsure; try { x = sessionStorage.kept; unsure = sessionStorage.unsure; delete sessionStorage.kept; delete sessionStorage.unsure; } catch { return; } // first of all, so that it is never sent twice
+    if (unsure) tell("The app had to start again", "Look whether your last change is there.");
+    if (!x) return;
+    x = JSON.parse(x); if (x.body) x.body = Uint8Array.from(atob(x.body), c => c.charCodeAt(0)).buffer;
+    try { localStorage.changed = "1"; } catch { /* no storage */ }
+    const m = await Promise.race([send(x), new Promise(r => setTimeout(r, 30000))]);
+    if (!m) return tell("The app had to start again", "Look whether your last change is there.");
+    if (m.error || m.status >= 400) {
+      let why = ""; try { if (!m.lost) why = JSON.parse(new TextDecoder().decode(m.body)).error; } catch { /* no reason given */ }
+      tell("Your last change was not saved", why ? why[0].toUpperCase() + why.slice(1) + "." : "Close the app and open it again. Then enter it once more.");
+    } else tell("Your last change is saved", "The app had to start again for that.");
+  }
+  function tell(h, t) {
+    byId("told")?.remove();
+    const d = document.createElement("div"); d.id = "told"; d.className = "say wait row between";
+    d.innerHTML = `<div role="status"><b>${h}</b><p></p></div><button class="btn">OK</button>`;
+    d.querySelector("p").textContent = t;
+    d.querySelector("button").onclick = () => d.remove();
+    byId("main").before(d);
+  }
+
   const error = t => new Response(JSON.stringify({ error: t }), { status: 500, headers: { "Content-Type": "application/json" } });
   async function ask(url, o = {}) {
     const first = early(url, o); if (first) return first;
     await started;
     if (dead) return error(dead);
+    if (leaving === "again") return new Promise(() => {}); // the page is about to go
     if (o.method === "POST") { changes++; try { localStorage.changed = "1"; } catch { /* no storage */ } }
     const q = new Request("https://app.invalid/", { method: o.method || "GET", body: o.body }), body = o.body ? await q.arrayBuffer() : null;
-    const m = await new Promise(ok => { const id = ++seq; waiting.set(id, ok); worker.postMessage({ id, method: o.method || "GET", path: url.pathname + url.search, body, type: q.headers.get("Content-Type") || "" }, body ? [body] : []); });
+    const x = { method: o.method || "GET", path: url.pathname + url.search, body, type: q.headers.get("Content-Type") || "" };
+    const m = await send(x);
+    if (m.lost && x.method === "POST" && (m.error || m.status >= 400) && url.pathname !== "/api/update") return keepFor(x); // raids and events can wait
     if (m.error) return error(m.error);
     const res = new Response([204, 304].includes(m.status) ? null : m.body, { status: m.status, headers: m.head });
     keep(url, res);
@@ -185,13 +229,17 @@ const APP = "10-8e71e2b6", FANMADE = "An unofficial fan project. It is not made,
     navigator.storage?.persist?.().catch(() => {});
     started.then(ok => { live = true; if (ok && snap) setTimeout(() => { if (typeof catchUp === "function") catchUp(); }, 50); if (ok) setTimeout(remember, 1500); });
   };
-  // A phone may stop the engine while the app is in the background. Then start over, which takes a moment.
+  // A phone may stop the engine or close the database while the app is in the background. Then start over,
+  // which takes a moment. While he is typing it waits for the save, which is kept over the start.
+  const typing = () => document.querySelector("dialog[open]") || document.activeElement?.matches?.("input,select,textarea");
   document.addEventListener("visibilitychange", async () => {
     if (document.hidden || !live || !worker) return;
     for (let i = 0; i < 3; i++) { // three tries, because the clock may have stood still in between
-      const answer = await Promise.race([ask(new URL("/api/rev", location.href)).then(() => true), new Promise(r => setTimeout(r, 7000))]);
-      if (answer || document.hidden) return;
+      const answer = await Promise.race([send({ check: true }), new Promise(r => setTimeout(r, 5000))]);
+      if (document.hidden || answer?.ok || answer && typing()) return;
+      if (answer) break;
     }
+    try { if (asked.size) sessionStorage.unsure = "1"; } catch { /* no storage */ }
     location.reload();
   });
 })();
